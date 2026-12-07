@@ -1314,3 +1314,40 @@ func TestWall_TimeParkedOnARiskyActionDoesNotCount(t *testing.T) {
 		t.Errorf("reported active time = %.3fs, want well under the 0.4s spent waiting", wall)
 	}
 }
+
+// slowGateway takes as long as a real network call. Found with the real Telegram gateway:
+// while the kernel waited for the send, the scheduler saw nothing running and declared the
+// swarm stalled. An instant fake never opens that window.
+type slowGateway struct {
+	fake.Gateway
+	delay time.Duration
+}
+
+func (g *slowGateway) Send(ctx context.Context, m port.OutboundMessage) error {
+	time.Sleep(g.delay)
+	return g.Gateway.Send(ctx, m)
+}
+
+func TestPolicy_ASlowGatewayCallIsNotMistakenForAStalledSwarm(t *testing.T) {
+	for _, risk := range []string{"safe", "risky"} {
+		t.Run(risk, func(t *testing.T) {
+			gw := &slowGateway{delay: 700 * time.Millisecond} // several scheduler ticks
+			k, _, log := newTestKernel(t, notifier("telegram_send"), withPolicy(gw, risk))
+			if risk == "risky" {
+				go func() {
+					waitFor(t, func() bool { return task(k.Snapshot(), "t0").Status == StApproval })
+					if err := k.Verdict(context.Background(), "t0", true); err != nil {
+						t.Error(err)
+					}
+				}()
+			}
+			snap := run(t, k)
+			if root := task(snap, "t0"); root.Status != StDone {
+				t.Fatalf("root = %s: %s", root.Status, root.Summary)
+			}
+			if gw.CallCount() != 1 || count(log, EvActionExecuted) != 1 {
+				t.Errorf("sends=%d executed=%d", gw.CallCount(), count(log, EvActionExecuted))
+			}
+		})
+	}
+}

@@ -399,6 +399,9 @@ func TestSwarmCLI_DotEnvNextToTheConfigSuppliesGatewayCredentials(t *testing.T) 
 	go func() {
 		done <- startSwarm(ctx, runFile{Config: cfgPath, Swarm: "s", Goal: "g"}, filepath.Join(t.TempDir(), "run"), out,
 			swarmOptions{providerFor: withPlay(func(a *scriptedAgent, c context.Context, _, _ string) (port.ProviderResult, error) {
+				if os.Getenv(tokenVar) != "" || os.Getenv(ownerVar) != "" {
+					t.Errorf("the gateway credentials are still in the environment the agents inherit")
+				}
 				cancel()
 				<-c.Done()
 				return port.ProviderResult{}, c.Err()

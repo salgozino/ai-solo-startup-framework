@@ -210,6 +210,10 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 		if gw, err = telegram.New(tg.TokenEnv, recipientEnv); err != nil {
 			return nil, fmt.Errorf("swarm: telegram gateway: %w", err)
 		}
+		// The gateway holds the credentials now. Drop them from the environment so the
+		// agent CLIs, which inherit it and can run shell commands, never see them.
+		os.Unsetenv(tg.TokenEnv)
+		os.Unsetenv(recipientEnv)
 	}
 
 	board := &boardRef{}

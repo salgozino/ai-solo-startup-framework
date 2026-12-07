@@ -462,11 +462,17 @@ func (k *Kernel) execute(ctx context.Context, t *Task, in Intent, token string) 
 	}
 	if err == nil {
 		body, _ := in.Payload["body"].(string)
+		// The task is busy for as long as the call takes. Counting it as running keeps the
+		// scheduler from seeing an idle swarm and declaring it stalled, and keeps Run from
+		// returning, while the lock is released.
+		k.running++
 		k.mu.Unlock()
 		sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		err = k.cfg.Gateway.Send(sctx, port.OutboundMessage{Channel: "telegram", Body: body})
 		cancel()
 		k.mu.Lock()
+		k.running--
+		k.kick()
 	}
 	if err != nil {
 		k.emit(EvActionFailed, t, Data{Kind: in.Kind, Error: err.Error(), Feedback: fmt.Sprintf("SYSTEM: action %s failed: %s", in.Kind, firstLine(err.Error()))})
