@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/salgozino/ai-solo-startup-framework/config"
 	"github.com/salgozino/ai-solo-startup-framework/core/address"
 	"github.com/salgozino/ai-solo-startup-framework/core/port"
 	"github.com/salgozino/ai-solo-startup-framework/core/port/fake"
@@ -334,5 +335,25 @@ func TestSwarmWire_LibraryMismatchesFailBeforeAnythingRuns(t *testing.T) {
 				t.Errorf("an event log was created for a swarm that never started")
 			}
 		})
+	}
+}
+
+// The shipped example must load and wire: a broken role file or a tier typo there would
+// otherwise only show up when someone runs it against real models.
+func TestSwarmExample_LoadsAndWires(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	cfg, err := config.LoadSwarm("../../examples/swarm/swarm.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt, err := buildSwarm(cfg, t.TempDir(), "swarm-example", "a goal", true, swarmOptions{providerFor: withPlay(teamPlay)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	if snap := rt.kernel.Snapshot(); len(snap.Tasks) != 1 || snap.Tasks[0].Role != "coordinator" || snap.Limits.MaxUSD != 5 {
+		t.Errorf("snapshot = %+v", snap)
 	}
 }

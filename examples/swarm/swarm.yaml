@@ -1,0 +1,48 @@
+# A swarm: one goal in, a team staffed from the library in agents/, results out.
+#
+#   company swarm run swarm.yaml --goal "Build a CLI that ..."
+#
+# The agents are not listed here: every agents/<role>.md is a role the coordinator can
+# staff. This file holds what is global to the swarm.
+tenant: lab
+
+library: agents
+# root_role: coordinator        # the library role that coordinates (default)
+
+# A role names a tier; a tier names the provider CLI and model that run it.
+# provider: pi (default) | claude-code | opencode
+tiers:
+  cheap:
+    provider: pi
+    model: anthropic/claude-haiku-4-5
+  strong:
+    provider: pi
+    model: anthropic/claude-haiku-4-5   # raise this for coordinators and leads when quality matters
+
+# Hard budgets. Reaching max_usd or wall PAUSES the swarm and asks you; it never fails it.
+limits:
+  concurrency: 4          # agent turns running at once
+  max_tasks: 40           # tasks the swarm may hold, review tasks included
+  max_depth: 3            # coordinator (0) -> leads -> ... ; the deepest level cannot delegate
+  max_turns_per_task: 6
+  max_usd: 5              # 0 = no cost ceiling
+  reserve: 0.1            # share of max_usd kept for closing turns, so the swarm can still finish
+  wall: 2h                # counts only while the swarm is not waiting for you
+  turn_timeout: 15m
+
+plan_approval: true       # wait for `company swarm approve` after the coordinator's first plan
+workspace: git            # git: a worktree per task, merged into its parent | shared: one directory
+
+memory:
+  engram: true            # shared memory for pi agents, isolated per run (needs the engram CLI)
+
+# What each action costs in risk. WHO may ask for it is declared by the roles
+# (allowed_actions in agents/<role>.md). An action that is not listed here is denied.
+risk_policy:
+  telegram_send:
+    risk: risky           # risky = waits for `company swarm verdict <task> approve|reject`
+
+# gateways:
+#   telegram:
+#     token_env: TELEGRAM_BOT_TOKEN
+#     recipient_env: TELEGRAM_OWNER_ID

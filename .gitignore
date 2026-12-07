@@ -31,3 +31,6 @@ sdd/
 ui/e2e/node_modules/
 ui/e2e/test-results/
 ui/e2e/playwright-report/
+
+# Swarm run directories (event logs, workspaces, per-run memory)
+.swarm/

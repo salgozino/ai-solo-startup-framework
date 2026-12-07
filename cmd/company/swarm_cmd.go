@@ -410,6 +410,10 @@ func (p *eventPrinter) print(e swarm.Event) {
 		if len(d.ReviewBy) > 0 {
 			line += " [panel: " + strings.Join(d.ReviewBy, ", ") + "]"
 		}
+		line += " — owns " + strings.Join(d.Outputs, ", ")
+		if d.Parent != "t0" {
+			line += " (under " + d.Parent + ")"
+		}
 	case swarm.EvPlanProposed:
 		line = fmt.Sprintf("PLAN of %d tasks awaits you: `company swarm approve` or `company swarm reject \"<reason>\"`", len(d.Tasks))
 	case swarm.EvPlanRejected:
