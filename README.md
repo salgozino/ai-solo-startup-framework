@@ -152,7 +152,7 @@ agents:
   - name: ceo
     role: ceo
     # provider omitted → pi (the default)
-    model: openai-codex/gpt-6-luna
+    model: openai/gpt-6-luna
     system_prompt: agents/ceo.md   # optional: per-agent persona file
 
   - name: engineer
@@ -200,7 +200,7 @@ agents:
 
 The `model` field is optional. When set, the adapter passes `--model <model>` to the CLI.
 
-- **pi**: `provider/id` or a bare `id`, optionally with a `:<thinking>` suffix (e.g. `openai-codex/gpt-6-luna`, `sonnet:high`). The model is checked at startup against `pi --list-models` (with the agent's `extensions` loaded), so a typo fails materialize instead of every task.
+- **pi**: `provider/id` or a bare `id`, optionally with a `:<thinking>` suffix (e.g. `openai/gpt-6-luna`, `sonnet:high`). The model is checked at startup against `pi --list-models` (with the agent's `extensions` loaded), so a typo fails materialize instead of every task.
 - **Claude Code**: accepts aliases (`sonnet`, `opus`) or full names (`anthropic/claude-sonnet-4-20250514`)
 - **OpenCode**: requires `provider/model` format (e.g. `openai/gpt-4o`, `opencode/mimo-v2.5-free`)
 

@@ -12,12 +12,15 @@ library: agents
 # A role names a tier; a tier names the provider CLI and model that run it.
 # provider: pi (default) | claude-code | opencode
 tiers:
+  coordinator:
+    provider: pi
+    model: anthropic/claude-haiku-4-5   # the root coordinator: the model that plans and judges
   cheap:
     provider: pi
     model: anthropic/claude-haiku-4-5
   strong:
     provider: pi
-    model: anthropic/claude-haiku-4-5   # raise this for coordinators and leads when quality matters
+    model: anthropic/claude-haiku-4-5   # leads
 
 # Hard budgets. Reaching max_usd or wall PAUSES the swarm and asks you; it never fails it.
 limits:

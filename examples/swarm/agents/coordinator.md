@@ -1,7 +1,7 @@
 ---
 name: coordinator
 description: "Root coordinator. Decomposes the goal, staffs the swarm from the library, judges results."
-tier: strong
+tier: coordinator
 can_delegate: true
 allowed_actions: [telegram_send]
 ---
