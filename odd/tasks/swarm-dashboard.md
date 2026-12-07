@@ -57,7 +57,7 @@ Delivered as a stack of PRs:
 
 ## Tasks
 
-- T1 [S5,S13] Move the control file to `$XDG_RUNTIME_DIR/asf/runs/` (0600), CLI reads it there — pending — branch `feat/swarm-control-runtime`
+- T1 [S5,S13] Move the control file to `$XDG_RUNTIME_DIR/asf/runs/` (0600), CLI reads it there — inline — commit: "feat(swarm): keep the control token outside the run directory" on `feat/swarm-control-runtime` (done)
 - T2 [S2,S3,S6] `company dashboard` server: run discovery, snapshot API via `State.apply`, SSE tail, token cookie — pending — branch `feat/swarm-dashboard`
 - T3 [S7,S11,S12] Read-only views: Runs, Run (tree + detail + timeline), Timeline; i18n EN/ES; themes — pending
 - T4 [S4,S7] Inbox and controls through the control API — pending
@@ -77,3 +77,8 @@ Delivered as a stack of PRs:
   Everything else accepted as recommended; summary confirmed with "si".
 - L3 (fact found during grilling): the control API already requires a per-run token, but it lives in
   `<run>/control.json`, inside the directory agents work under.
+- L4 (evidence T1, real run `.swarm/runs/t1`, pi + Haiku 4.5, $0.06): at the plan gate the control file
+  was `$XDG_RUNTIME_DIR/asf/runs/c77224c1531be432.json` (0600, directory 0700) holding the run path, address
+  and pid; `<run>/control.json` did not exist; `grep -rlF <token>` over the run directory found 0 files;
+  `company swarm status` and `approve` worked through the new file; after the swarm finished the file was
+  gone and `status` answered "no swarm is running". `go vet ./... && go test -race -count=1 ./...` green.

@@ -20,6 +20,7 @@ import (
 	"github.com/salgozino/ai-solo-startup-framework/core/port"
 	"github.com/salgozino/ai-solo-startup-framework/core/port/fake"
 	"github.com/salgozino/ai-solo-startup-framework/core/swarm"
+	"github.com/salgozino/ai-solo-startup-framework/transport/swarmapi"
 )
 
 // scriptedAgent is a provider stand-in that plays a role by calling the kernel's tools
@@ -151,6 +152,12 @@ func eventually(t *testing.T, what string, cond func() bool) {
 func TestSwarmCLI_PlanApprovalRiskVerdictAndDeliveryThroughGitWorktrees(t *testing.T) {
 	cfgPath := swarmFixture(t, "")
 	dir := filepath.Join(t.TempDir(), "run")
+	// a control file left in the run directory by an older version is removed at start
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(dir, "control.json")
+	os.WriteFile(legacy, []byte(`{"addr":"127.0.0.1:1","token":"legacy"}`), 0o600)
 	gw := &fake.Gateway{}
 	out := &syncBuf{}
 	done := make(chan error, 1)
@@ -165,6 +172,25 @@ func TestSwarmCLI_PlanApprovalRiskVerdictAndDeliveryThroughGitWorktrees(t *testi
 	if err != nil || !strings.Contains(status, "PAUSED (plan)") || !strings.Contains(status, "[pending] engineer — Write the code") {
 		t.Fatalf("status at the plan gate (err %v):\n%s", err, status)
 	}
+	// the token is outside the run directory, where the agents work
+	cf, err := swarmapi.ReadControl(dir)
+	if err != nil || cf.Token == "" || cf.Run != dir {
+		t.Fatalf("control file: %+v, %v", cf, err)
+	}
+	if p, _ := swarmapi.ControlPath(dir); strings.HasPrefix(p, dir) {
+		t.Errorf("control file %s is inside the run directory", p)
+	}
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Errorf("legacy <run>/control.json still there: %v", err)
+	}
+	filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() {
+			if b, _ := os.ReadFile(p); strings.Contains(string(b), cf.Token) {
+				t.Errorf("%s holds the control token", p)
+			}
+		}
+		return nil
+	})
 	if got, err := cli(t, dir, "approve"); err != nil || !strings.Contains(got, "plan approved") {
 		t.Fatalf("approve: %q, %v", got, err)
 	}
@@ -207,6 +233,9 @@ func TestSwarmCLI_PlanApprovalRiskVerdictAndDeliveryThroughGitWorktrees(t *testi
 	// the control file is gone with the swarm, and clients say so
 	if _, err := cli(t, dir, "status"); err == nil || !strings.Contains(err.Error(), "no swarm is running") {
 		t.Errorf("status after the end: err = %v", err)
+	}
+	if _, err := swarmapi.ReadControl(dir); err == nil {
+		t.Errorf("the control file outlived the swarm")
 	}
 }
 

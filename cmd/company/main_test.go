@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -13,6 +14,8 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	swarmHome = dir
+	// and their control files out of the real $XDG_RUNTIME_DIR
+	os.Setenv("XDG_RUNTIME_DIR", filepath.Join(dir, "xdg"))
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
