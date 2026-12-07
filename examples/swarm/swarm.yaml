@@ -11,6 +11,9 @@ library: agents
 
 # A role names a tier; a tier names the provider CLI and model that run it.
 # provider: pi (default) | claude-code | opencode
+# With pi, `anthropic/<model>` uses pi's own Anthropic login; to go through Claude Code and its
+# login instead, use `claude-bridge/<model>` and add `extensions: [<path to pi-claude-bridge>]`
+# to the tier. A bridge turn reports no cost, so max_usd does not count it.
 tiers:
   coordinator:
     provider: pi

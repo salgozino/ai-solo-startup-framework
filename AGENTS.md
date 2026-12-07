@@ -46,12 +46,17 @@ The provider adapters drive external agent CLIs as subprocesses and parse their 
   `pi 1.2.0`; the same flags were run end to end on `pi 1.6.0` by the swarm validation runs.
   Usage comes from each assistant `message_end` (`usage.input`, `output`, `cacheRead`,
   `cost.total`). `Options.BuiltinTools` narrows the `read,bash,edit,write` head of `--tools`.
-  Provider names: on pi 1.6.0 the ChatGPT/Codex login is the provider `openai`
-  (`openai/gpt-6.2-sol`); `openai-codex` still exists as a name but lists no models and has no
-  credentials, so `openai-codex/<model>` fails the startup probe. Claude is `anthropic/<model>`
-  directly; `claude-bridge/<model>` is the same models through the `pi-claude-bridge`
-  extension and needs that extension in `extensions:`. The `openai-codex` strings left in
-  `adapters/pi` tests are opaque fixtures from pi 1.2.0 output.
+  Provider names (pi 1.6.0). Codex: since pi 0.99.0 a ChatGPT subscription signs in on the
+  `openai` provider (`/login openai`, e.g. `openai/gpt-6.2-sol`); `openai-codex` is the older
+  provider, labeled "OpenAI Codex (legacy)" and superseded by it. A machine logged in only the
+  new way has no `openai-codex` credentials, so `openai-codex/<model>` fails the startup probe.
+  Claude has two routes that are NOT equivalent: `anthropic/<model>` is pi's own Anthropic
+  provider with pi's own login, and `claude-bridge/<model>` runs through Claude Code via the
+  `pi-claude-bridge` extension (list it in `extensions:`), using Claude Code's login. The
+  bridge's README says the `anthropic/` models "don't go through Claude Code or your
+  subscription"; how each is billed is the account owner's to check. Both were run in a swarm.
+  A bridge turn reports tokens but a cost of 0, so `limits.max_usd` does not count it.
+  The `openai-codex` strings left in `adapters/pi` tests are opaque fixtures from pi 1.2.0 output.
   The adapter runs `pi -p --mode json --no-session -ne --no-skills
   --no-prompt-templates --no-context-files --no-approve --offline`, writes the task input to
   **stdin** (no argv ceiling, like claude), and passes `system_prompt` as
