@@ -75,7 +75,11 @@ with at least one turn running: waiting for you, or a stopped process, costs not
 - `memory.engram` and per-role `mcp_servers` work with the pi provider only.
 - No dashboard yet: the CLI and the control API (`transport/swarmapi`) are the interface.
 - The control API listens on loopback with a per-run token stored in `<run>/control.json` (0600).
-- opencode as a swarm provider is wired but has not been run against the real CLI.
+- opencode as a swarm provider is out of scope for now: it is wired, but was never run.
+- Gateway credentials are read from the environment or from a `.env` in the working directory
+  or next to `swarm.yaml` (the environment wins; only variable names are printed). Once the
+  gateway holds them they are removed from the environment the agents inherit. Other variables
+  in `.env` are inherited by the agents like the rest of the environment.
 
 ## What works today
 

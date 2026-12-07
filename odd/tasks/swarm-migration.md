@@ -241,6 +241,8 @@ Every run used the built `company swarm` CLI against real provider CLIs. Run dir
 | v8-claudekill (claude-code + Haiku) | Cost of a killed claude turn, orphans after a hard kill | `swarm kill` on a running claude writer: its turn logged $0.0018 and 1,527 output tokens (before the fix: nothing). After SIGKILL of the kernel the claude process lived on for 13–38s (defect 11); with the fix, `resume` reported "stopped 1 agent process(es)" and the pid was gone. |
 | v9-notify ×3, v10-parked (pi + Haiku) | A coordinator notifying on its own; `verdict reject`; wall clock while parked | In 3 of 3 goals that asked to be told on Telegram, with no instruction about the tool, the coordinator requested `telegram_send`. Two were rejected from the CLI (not sent, task still closed), one approved. v10 waited 97s parked against a 60s wall limit and finished with 60.2s active (defect 12 before the fix). |
 
+| v11, v12-telegram (pi + Haiku, real Telegram gateway) | `.env` loading, real delivery of a risky (approved) and a safe action | Credentials came from the repo's `.env` (names printed, values never). First attempt: the swarm failed with "swarm stalled" while the send was in flight (defect 13). After the fix both runs logged `action.executed` and finished done; no token-shaped string in any run artifact. Receipt on the phone is for the user to confirm. |
+
 Defects found by the real runs (each fixed with a regression test):
 
 1. Two engineers that only ran the tests both committed the same `__pycache__` file; the merge
@@ -269,18 +271,22 @@ Defects found by the real runs (each fixed with a regression test):
 12. A task parked on a risky action kept the wall clock running. Fix: the clock counts only time
     with a turn running.
 
+13. While a gateway call was in flight the scheduler saw nothing running and failed the swarm as
+    stalled. Only a real gateway is slow enough to show it. Fix: an action in flight counts as
+    activity. Hit safe and approved actions alike.
+14. `.env` was never read, so a token kept there was invisible. Fix: loaded from the working
+    directory and next to the config; gateway credentials are then removed from the environment
+    the agents inherit.
+
 Also verified without real models: 221 agents on 3 levels under `-race` (`TestScale_*`), and the
 whole CLI flow (plan gate, verdict, budget pause, operator commands, interrupt + resume) against
 scripted providers with real git worktrees (`cmd/company/swarm_test.go`).
 
 ### Still not validated
 
-Two items, both blocked on something this machine does not have:
-
-- **Telegram delivery from a swarm.** No bot credentials here. Everything up to the gateway call ran
-  with real models (request, park, approve, reject); the send ended in "no gateway is configured".
-  The gateway itself is the one the company path already uses.
-- **opencode as a swarm provider.** The CLI is not installed here. Wired and unit-tested, never run.
+Nothing in scope is left unvalidated. Out of scope by the user's decision (2026-12-07): **opencode
+as a swarm provider** ("lo dejamos afuera por ahora... probablemente migremos a opencode2"). It is
+wired and unit-tested and was never run; treat it as untested until that decision changes.
 
 Known limits, measured, not hypotheses:
 
