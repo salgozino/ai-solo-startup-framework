@@ -21,6 +21,7 @@ import (
 
 	"github.com/salgozino/ai-solo-startup-framework/config"
 	"github.com/salgozino/ai-solo-startup-framework/core/swarm"
+	"github.com/salgozino/ai-solo-startup-framework/dashboard"
 	"github.com/salgozino/ai-solo-startup-framework/transport/swarmapi"
 )
 
@@ -395,6 +396,9 @@ func startSwarm(ctx context.Context, rf runFile, dir string, stdout io.Writer, o
 		return fmt.Errorf("swarm: control file: %w", err)
 	}
 	defer swarmapi.RemoveControl(dir) //nolint:errcheck // best effort on the way out
+	if addr, ok := dashboard.Announced(); ok {
+		fmt.Fprintf(stdout, "dashboard: %s\n", dashboard.RunURL(addr, dir))
+	}
 
 	snap, err := rt.kernel.Run(ctx)
 	if err != nil {
