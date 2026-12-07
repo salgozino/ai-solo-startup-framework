@@ -65,7 +65,10 @@ type controlFile struct {
 	PID   int    `json:"pid"`
 }
 
-const swarmHome = ".swarm"
+// swarmHome is where runs live by default and where the pointer to the last run is kept,
+// relative to the directory the command is run from. A variable so tests can point it at a
+// temporary directory instead of writing into the source tree.
+var swarmHome = ".swarm"
 
 func runSwarmCmd(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
