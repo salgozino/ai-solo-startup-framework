@@ -337,6 +337,9 @@ func startSwarm(ctx context.Context, rf runFile, dir string, stdout io.Writer, o
 		opts.onEvent = printer.print
 	}
 	fmt.Fprintf(stdout, "swarm %s\nrun dir: %s\n", rf.Swarm, dir)
+	if reaped := reapOrphans(dir); len(reaped) > 0 {
+		fmt.Fprintf(stdout, "stopped %d agent process(es) left running by the previous run: %v\n", len(reaped), reaped)
+	}
 	rt, err := buildSwarm(cfg, dir, rf.Swarm, rf.Goal, cfg.PlanApproval && !rf.Yes, opts)
 	if err != nil {
 		return err

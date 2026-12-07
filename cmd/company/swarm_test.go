@@ -357,3 +357,15 @@ func TestSwarmExample_LoadsAndWires(t *testing.T) {
 		t.Errorf("snapshot = %+v", snap)
 	}
 }
+
+// mapProvider is a one-role provider map whose provider reports a process like an adapter.
+func mapProvider(run func(report func(pid int))) map[string]port.Provider {
+	return map[string]port.Provider{"engineer": &scriptedAgent{play: func(_ *scriptedAgent, ctx context.Context, _, _ string) (port.ProviderResult, error) {
+		run(func(pid int) { port.ObserveProcess(ctx, pid) })
+		return port.ProviderResult{}, nil
+	}}}
+}
+
+func turnSpec(taskID string) swarm.TurnSpec {
+	return swarm.TurnSpec{TaskID: taskID, Role: "engineer"}
+}

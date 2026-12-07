@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -80,9 +82,12 @@ func (b *boardRef) ReadTask(id string, in swarm.ReadTaskIn) (string, error) {
 	return b.get().ReadTask(id, in)
 }
 
-// roleRunner runs a turn with the provider wired for the task's role.
+// roleRunner runs a turn with the provider wired for the task's role. It records the pid
+// of every provider process in <run>/pids while the turn runs, so that a later start of
+// the same run can stop the processes a crash left behind (reapOrphans).
 type roleRunner struct {
 	providers map[string]port.Provider
+	pidDir    string
 }
 
 func (r *roleRunner) RunTurn(ctx context.Context, spec swarm.TurnSpec) (port.ProviderResult, error) {
@@ -90,7 +95,49 @@ func (r *roleRunner) RunTurn(ctx context.Context, spec swarm.TurnSpec) (port.Pro
 	if !ok {
 		return port.ProviderResult{}, fmt.Errorf("no provider wired for role %q", spec.Role)
 	}
+	pidFile := filepath.Join(r.pidDir, spec.TaskID)
+	ctx = port.WithProcessObserver(ctx, func(pid int) {
+		_ = os.WriteFile(pidFile, []byte(strconv.Itoa(pid)+"\n"), 0o600)
+	})
+	defer os.Remove(pidFile)
 	return p.RunTask(port.WithWorkDir(ctx, spec.Dir), spec.TaskID, spec.Prompt)
+}
+
+// reapOrphans stops the provider processes a crashed run left behind. A kernel that dies
+// hard cannot kill its children, and an agent CLI that keeps running would go on spending
+// and writing into the very worktree its task is about to be rerun in. (Measured: after a
+// SIGKILL of the kernel a claude process lived on for between 13 and 38 seconds.)
+//
+// A recorded pid is only trusted if that process still works inside this run directory:
+// pids are recycled, and killing a stranger is worse than leaving an orphan. The check
+// needs /proc, so elsewhere nothing is killed. It returns the pids it stopped.
+func reapOrphans(runDir string) []int {
+	pidDir := filepath.Join(runDir, "pids")
+	entries, err := os.ReadDir(pidDir)
+	if err != nil {
+		return nil
+	}
+	root, err := filepath.EvalSymlinks(runDir)
+	if err != nil {
+		return nil
+	}
+	var reaped []int
+	for _, e := range entries {
+		path := filepath.Join(pidDir, e.Name())
+		raw, _ := os.ReadFile(path)
+		_ = os.Remove(path)
+		pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+		if err != nil || pid <= 1 {
+			continue
+		}
+		cwd, err := os.Readlink(fmt.Sprintf("/proc/%d/cwd", pid))
+		if err != nil || !(cwd == root || strings.HasPrefix(cwd, root+string(filepath.Separator))) {
+			continue // gone, or not ours
+		}
+		killTree(pid)
+		reaped = append(reaped, pid)
+	}
+	return reaped
 }
 
 // sharedWorkspace is workspace: shared — every task works in the same directory.
@@ -137,7 +184,7 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 		}
 	}
 
-	for _, sub := range []string{"prompts", "workspace", "engram"} {
+	for _, sub := range []string{"prompts", "workspace", "engram", "pids"} {
 		if err := os.MkdirAll(filepath.Join(runDir, sub), 0o700); err != nil {
 			return nil, fmt.Errorf("swarm: run dir: %w", err)
 		}
@@ -266,7 +313,7 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 		Swarm: swarmID, Goal: goal, Library: lib, RootRole: cfg.RootRole, RequirePlanApproval: planApproval,
 		Limits: swarm.Limits{Concurrency: l.Concurrency, MaxTasks: l.MaxTasks, MaxDepth: l.MaxDepth,
 			MaxTurnsPerTask: l.MaxTurnsPerTask, MaxUSD: l.MaxUSD, Reserve: l.Reserve, Wall: l.Wall, TurnTimeout: l.TurnTimeout},
-		Log: evLog, Runner: &roleRunner{providers: providers}, Workspace: ws,
+		Log: evLog, Runner: &roleRunner{providers: providers, pidDir: filepath.Join(runDir, "pids")}, Workspace: ws,
 		Policy: policy.NewEngine(), Policies: policies, Gateway: gw, OnEvent: opts.onEvent,
 	}
 	if cfg.Engram && opts.providerFor == nil {

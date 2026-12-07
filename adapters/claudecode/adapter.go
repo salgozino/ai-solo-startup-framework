@@ -326,6 +326,8 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 	// buffer cannot deadlock against this function's own stdout read below.
 	cmd.Stdin = strings.NewReader(input)
 	cmd.Dir = port.WorkDir(ctx)
+	stopKill := configureProcessTree(cmd)
+	defer stopKill()
 
 	if mcpConfigPath != "" {
 		// FAKECLAUDE_MCP_CONFIG is consumed only by the test double; the real claude CLI
@@ -348,6 +350,7 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 	if err := cmd.Start(); err != nil {
 		return port.ProviderResult{}, fmt.Errorf("claudecode: start: %w", err)
 	}
+	port.ObserveProcess(ctx, cmd.Process.Pid)
 
 	// Task 5.3: read up to limit bytes via io.LimitReader. After limit bytes, switch to
 	// draining via io.Discard so the child can write without blocking on a full pipe.
@@ -361,6 +364,7 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 
 	// Wait for exit. exec.CommandContext sends SIGKILL when ctx is done (threat-matrix case b).
 	waitErr := cmd.Wait()
+	stopKill() // the group is gone: the delayed kill must not fire on a recycled id
 
 	// Prioritise context cancellation: if ctx is done the kill error is expected.
 	// Error returns below keep whatever usage the CLI had reported before it stopped.

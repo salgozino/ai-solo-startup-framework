@@ -256,6 +256,7 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 	if err := cmd.Start(); err != nil {
 		return port.ProviderResult{}, fmt.Errorf("opencode: start: %w", err)
 	}
+	port.ObserveProcess(ctx, cmd.Process.Pid)
 
 	// Read up to limit bytes via io.LimitReader. After limit bytes, switch to
 	// draining via io.Discard so the child can write without blocking on a full pipe.

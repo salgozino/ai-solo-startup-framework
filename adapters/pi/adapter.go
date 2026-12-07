@@ -315,6 +315,7 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 	if err := cmd.Start(); err != nil {
 		return port.ProviderResult{}, fmt.Errorf("pi: start: %w", err)
 	}
+	port.ObserveProcess(ctx, cmd.Process.Pid)
 
 	// Consume the WHOLE stdout line by line (so a failure past the cap is still seen and the
 	// child never blocks on a full pipe). Reads until EOF (process exit) — never waits on a

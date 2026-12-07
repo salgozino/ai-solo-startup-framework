@@ -73,6 +73,22 @@ func ObserveUsage(ctx context.Context, u Usage) {
 	}
 }
 
+type processObserverKey struct{}
+
+// WithProcessObserver returns a context that asks RunTask to report the pid of the CLI
+// process it starts. A caller that records it can find and stop that process after its
+// own crash, when nothing else still holds a handle on it.
+func WithProcessObserver(ctx context.Context, fn func(pid int)) context.Context {
+	return context.WithValue(ctx, processObserverKey{}, fn)
+}
+
+// ObserveProcess reports a started CLI process to the observer set by WithProcessObserver.
+func ObserveProcess(ctx context.Context, pid int) {
+	if fn, ok := ctx.Value(processObserverKey{}).(func(int)); ok && fn != nil {
+		fn(pid)
+	}
+}
+
 type workDirKey struct{}
 
 // WithWorkDir returns a context that asks RunTask to start the provider CLI in dir.
