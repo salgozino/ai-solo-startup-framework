@@ -471,12 +471,12 @@ type contentBlock struct {
 
 // streamResult is what parseStream extracted from a pi stdout stream.
 type streamResult struct {
-	text          string // assistant text blocks in stream order, capped at limit bytes
-	textTruncated bool   // extracted text exceeded limit
-	failure       string // errorMessage when the LAST assistant message_end errored/aborted
-	recognised    bool   // at least one line was a JSON object with a non-empty "type"
-	raw           []byte // first limit bytes of stdout, for the raw-text fallback
-	rawTruncated  bool   // stdout exceeded limit
+	text          string     // assistant text blocks in stream order, capped at limit bytes
+	textTruncated bool       // extracted text exceeded limit
+	failure       string     // errorMessage when the LAST assistant message_end errored/aborted
+	recognised    bool       // at least one line was a JSON object with a non-empty "type"
+	raw           []byte     // first limit bytes of stdout, for the raw-text fallback
+	rawTruncated  bool       // stdout exceeded limit
 	usage         port.Usage // summed over every assistant message_end
 }
 
