@@ -45,7 +45,14 @@ The provider adapters drive external agent CLIs as subprocesses and parse their 
 - **pi** (default provider — an agent that omits `provider` gets `pi`): verified against
   `pi 1.2.0`; the same flags were run end to end on `pi 1.6.0` by the swarm validation runs.
   Usage comes from each assistant `message_end` (`usage.input`, `output`, `cacheRead`,
-  `cost.total`). `Options.BuiltinTools` narrows the `read,bash,edit,write` head of `--tools`. The adapter runs `pi -p --mode json --no-session -ne --no-skills
+  `cost.total`). `Options.BuiltinTools` narrows the `read,bash,edit,write` head of `--tools`.
+  Provider names: on pi 1.6.0 the ChatGPT/Codex login is the provider `openai`
+  (`openai/gpt-6.2-sol`); `openai-codex` still exists as a name but lists no models and has no
+  credentials, so `openai-codex/<model>` fails the startup probe. Claude is `anthropic/<model>`
+  directly; `claude-bridge/<model>` is the same models through the `pi-claude-bridge`
+  extension and needs that extension in `extensions:`. The `openai-codex` strings left in
+  `adapters/pi` tests are opaque fixtures from pi 1.2.0 output.
+  The adapter runs `pi -p --mode json --no-session -ne --no-skills
   --no-prompt-templates --no-context-files --no-approve --offline`, writes the task input to
   **stdin** (no argv ceiling, like claude), and passes `system_prompt` as
   `--append-system-prompt <path>` (pi appends the file's contents to its own system prompt).
