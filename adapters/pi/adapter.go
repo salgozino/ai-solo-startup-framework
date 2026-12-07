@@ -292,6 +292,7 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 
 	cmd := exec.CommandContext(ctx, a.piBin, args...) //nolint:gosec // argv slice, no shell
 	cmd.Stdin = strings.NewReader(input)
+	cmd.Dir = port.WorkDir(ctx)
 	configureProcessTree(cmd)
 	cmd.WaitDelay = killWaitDelay
 	if mcpEnv != nil {
@@ -358,7 +359,7 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 		output = TruncationMarker + " " + output
 	}
 
-	result := port.ProviderResult{Output: output}
+	result := port.ProviderResult{Output: output, Usage: parsed.usage}
 	if handle != nil {
 		// Sink is authoritative: ActionIntents come only from the MCP server's sink,
 		// never from parsing tool calls out of the stream above.
@@ -448,6 +449,17 @@ type streamMessage struct {
 	Content      []contentBlock `json:"content"`
 	StopReason   string         `json:"stopReason"`
 	ErrorMessage string         `json:"errorMessage"`
+	Usage        *streamUsage   `json:"usage"`
+}
+
+// streamUsage is the usage object of an assistant message_end (verified on pi 1.6.0).
+type streamUsage struct {
+	Input     int64 `json:"input"`
+	Output    int64 `json:"output"`
+	CacheRead int64 `json:"cacheRead"`
+	Cost      struct {
+		Total float64 `json:"total"`
+	} `json:"cost"`
 }
 
 // contentBlock is one element of a message's content. Only "text" blocks are extracted;
@@ -465,6 +477,7 @@ type streamResult struct {
 	recognised    bool   // at least one line was a JSON object with a non-empty "type"
 	raw           []byte // first limit bytes of stdout, for the raw-text fallback
 	rawTruncated  bool   // stdout exceeded limit
+	usage         port.Usage // summed over every assistant message_end
 }
 
 // parseStream reads r to EOF line by line. It extracts, in stream order, the text blocks of
@@ -544,6 +557,12 @@ func (res *streamResult) handleLine(line []byte, text *strings.Builder, limit in
 	res.recognised = true
 	if ev.Type != "message_end" || ev.Message == nil || ev.Message.Role != "assistant" {
 		return
+	}
+	if u := ev.Message.Usage; u != nil {
+		res.usage.InputTokens += u.Input
+		res.usage.OutputTokens += u.Output
+		res.usage.CacheReadTokens += u.CacheRead
+		res.usage.CostUSD += u.Cost.Total
 	}
 	for _, block := range ev.Message.Content {
 		if block.Type != "text" {

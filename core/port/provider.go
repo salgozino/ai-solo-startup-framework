@@ -36,6 +36,32 @@ type ProviderResult struct {
 	Output string
 	// ActionIntents lists any actions the provider requests; classified by the policy engine.
 	ActionIntents []ActionIntent
+	// Usage is what the provider CLI reported for this invocation. Zero when it reported
+	// nothing; it is never estimated.
+	Usage Usage
+}
+
+// Usage is the token and cost accounting of one RunTask call, as reported by the CLI.
+type Usage struct {
+	InputTokens     int64
+	OutputTokens    int64
+	CacheReadTokens int64
+	CostUSD         float64
+}
+
+type workDirKey struct{}
+
+// WithWorkDir returns a context that asks RunTask to start the provider CLI in dir.
+// It is per call, not per adapter: one adapter serves many tasks, each with its own
+// workspace. Without it the CLI inherits the framework process's working directory.
+func WithWorkDir(ctx context.Context, dir string) context.Context {
+	return context.WithValue(ctx, workDirKey{}, dir)
+}
+
+// WorkDir returns the directory set by WithWorkDir, or "".
+func WorkDir(ctx context.Context) string {
+	dir, _ := ctx.Value(workDirKey{}).(string)
+	return dir
 }
 
 // TaskResult holds the outcome of a completed task.

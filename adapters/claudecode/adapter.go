@@ -313,6 +313,7 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 	// dedicated goroutine that cmd.Wait() joins, so a prompt larger than the 64 KiB pipe
 	// buffer cannot deadlock against this function's own stdout read below.
 	cmd.Stdin = strings.NewReader(input)
+	cmd.Dir = port.WorkDir(ctx)
 
 	if mcpConfigPath != "" {
 		// FAKECLAUDE_MCP_CONFIG is consumed only by the test double; the real claude CLI
@@ -380,7 +381,7 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 		}
 	}
 
-	result := port.ProviderResult{Output: output}
+	result := port.ProviderResult{Output: output, Usage: parseUsage(buf.Bytes())}
 	if handle != nil {
 		// Sink is authoritative: ActionIntents come only from the MCP server's sink,
 		// never from parsing tool_use events out of the stream above.
@@ -454,6 +455,29 @@ func parseStreamText(raw []byte) string {
 		}
 	}
 	return sb.String()
+}
+
+// parseUsage reads the final {"type":"result"} line of a stream-json stream, which carries
+// the invocation's total_cost_usd and usage. Absent or unparsable -> zero Usage.
+func parseUsage(raw []byte) port.Usage {
+	var u port.Usage
+	for _, line := range bytes.Split(raw, []byte("\n")) {
+		var ev struct {
+			Type         string  `json:"type"`
+			TotalCostUSD float64 `json:"total_cost_usd"`
+			Usage        struct {
+				Input     int64 `json:"input_tokens"`
+				Output    int64 `json:"output_tokens"`
+				CacheRead int64 `json:"cache_read_input_tokens"`
+			} `json:"usage"`
+		}
+		if json.Unmarshal(bytes.TrimSpace(line), &ev) != nil || ev.Type != "result" {
+			continue
+		}
+		u = port.Usage{InputTokens: ev.Usage.Input, OutputTokens: ev.Usage.Output,
+			CacheReadTokens: ev.Usage.CacheRead, CostUSD: ev.TotalCostUSD}
+	}
+	return u
 }
 
 // writeEphemeralMCPConfig writes a 0600 temp file describing the running MCP server and
