@@ -1,8 +1,8 @@
 # Swarm migration: from a company of fixed agents to goal-driven swarms (50+ agents)
 
 Status: **P0–P6 implemented on `feat/swarm` (worktree `.worktrees/swarm`), validated against real
-models; the CLI is usable. Not merged, no PR yet. The dashboard (P7) is next and still to be designed
-with the user.**
+models; the CLI is usable. PR #116 is open with CI green, not merged. The dashboard (P7) is next and
+still to be designed with the user.**
 Spike (design validation, throwaway): branch `spike/swarm`, commit `da94266`, evidence under
 `cmd/swarmspike/evidence/` there. Implementation evidence: "Implementation runs" below.
 
@@ -245,6 +245,8 @@ Every run used the built `company swarm` CLI against real provider CLIs. Run dir
 
 | v13–v16-notify (pi + Haiku, real Telegram) | Framework notifications, all six kinds | `notify.sent` logged for `plan`, `done` (v13), `budget` (v14), `approval` (v15), `task_failed` and `failed` (v16). In v15 the first `task_failed` send failed on a connection reset **and its error carried the bot token** (defect 15). After the fix and a retry policy, v16 delivered both. Receipt on the phone is for the user to confirm. |
 
+| smoke-opus-sol, smoke-bridge (two providers in one swarm) | A coordinator on Claude and everyone else on OpenAI | Both done, 4 agents each. pi's raw output confirms the models: coordinator `anthropic/claude-opus-5-5` (and, in the second run, `claude-bridge/claude-opus-5-5` with the extension), engineer, writer and reviewer `openai/gpt-6.2-sol`. A bridge turn reported tokens and a cost of 0. Only a two-file goal was run. |
+
 Defects found by the real runs (each fixed with a regression test):
 
 1. Two engineers that only ran the tests both committed the same `__pycache__` file; the merge
@@ -286,13 +288,28 @@ Defects found by the real runs (each fixed with a regression test):
     too. Fix: `Send` strips the URL from every error. The two files were scrubbed; the token must
     be rotated. A notification is now retried twice before it is reported as failed.
 
+16. The run closed the control API the moment the kernel returned, racing the response of the
+    request that had ended it; the CLI reported "not reachable ... EOF" for a command that had
+    worked. Found by CI as a flaky test, not by a real run. Fix: the API stops gracefully. The
+    regression test reproduces the cut deterministically; the original flaky test did not fail in
+    360 local repetitions, so "the flake is gone" rests on one green CI run.
+17. `cmd/company/.swarm/latest` had been committed: the swarm tests wrote the last-run pointer
+    next to the package. Removed; the tests use a temporary directory.
+
 Also verified without real models: 221 agents on 3 levels under `-race` (`TestScale_*`), and the
 whole CLI flow (plan gate, verdict, budget pause, operator commands, interrupt + resume) against
 scripted providers with real git worktrees (`cmd/company/swarm_test.go`).
 
 ### Still not validated
 
-Nothing in scope is left unvalidated. Out of scope by the user's decision (2026-12-07): **opencode
+Left for the user's own test run (config ready at `.swarm/opus-sol.yaml`, not in git):
+
+- **A real goal on stronger models.** Opus coordinator + `gpt-6.2-sol` workers ran only a two-file
+  smoke test.
+- **Telegram with the rotated token.** Delivery was validated before the rotation, not since.
+- **The bridge as a swarm provider** ran once, on that same smoke goal.
+
+Out of scope by the user's decision (2026-12-07): **opencode
 as a swarm provider** ("lo dejamos afuera por ahora... probablemente migremos a opencode2"). It is
 wired and unit-tested and was never run; treat it as untested until that decision changes.
 
@@ -324,7 +341,8 @@ Known limits, measured, not hypotheses:
 - T11 [P7] Dashboard — pending, to be designed with the user
 - T12 [P8] Federation — pending
 - T13 [P9] Retire the per-agent company path; port `examples/software-factory` to a swarm template — pending
-- T14 Open a PR for `feat/swarm` — pending, on the user's word
+- T10c Graceful control API stop, coordinator tier, provider notes, usage guide — inline — commits 58a16ac..HEAD (done)
+- T14 Open a PR for `feat/swarm` — PR #116, open, CI green (done)
 
 Deviations from the plan as written:
 - TDD: tests were written together with each unit, not strictly before it.
@@ -332,6 +350,15 @@ Deviations from the plan as written:
   materialize` is untouched and its tests are green.
 - P6's "swarm summary into the user's own Engram on finish" was not done; the per-run store is wired.
 - P0's live tool-event callback was not done; it belongs with the dashboard.
+- Added beyond the plan, at the user's request: framework notifications (`notify.on`), `.env`
+  loading, a `coordinator` tier in the example library so the root can run on its own model.
+
+Decisions taken after the plan (2026-12-07):
+- D3 revisited: Claude through pi's own `anthropic/` provider, not the bridge. The user's usage
+  page showed no extra charge for it, and it reports cost, which the bridge does not.
+- The Codex login is pi's `openai` provider (`openai-codex` is legacy since pi 0.99.0).
+- The agent-requested `telegram_send` stays in the risk policy for now; the user expects to
+  remove it later, since the framework sends the notifications that matter.
 
 ## Log
 
