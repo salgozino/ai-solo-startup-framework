@@ -1040,3 +1040,19 @@ func TestWorkspace_TurnsRunInTheTaskDirectoryAndFinishedWorkIsIntegrated(t *test
 		t.Errorf("integrated = %q, want a then the root", got)
 	}
 }
+
+func TestCreateTasks_AFinishedTasksPathsCanBeOwnedByAFollowUp(t *testing.T) {
+	var fixErr error
+	fn := func(k *Kernel, s TurnSpec) (port.ProviderResult, error) {
+		if s.TaskID == "t0" && s.Turn == 2 {
+			_, fixErr = k.CreateTasks(s.TaskID, CreateTasksIn{Tasks: []NewTask{nt("fix", "writer", "report.md")}})
+			return port.ProviderResult{}, fixErr
+		}
+		return planner(map[string][]NewTask{"Goal": {nt("report", "writer", "report.md")}})(k, s)
+	}
+	k, _, _ := newTestKernel(t, fn, nil)
+	snap := run(t, k)
+	if fixErr != nil || byTitle(snap, "fix").Status != StDone {
+		t.Fatalf("follow-up on a delivered file was refused: %v\n%s", fixErr, dump(k))
+	}
+}

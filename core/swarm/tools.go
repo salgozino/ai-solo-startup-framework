@@ -260,6 +260,12 @@ func overlaps(a, b string) bool {
 
 // ownerOf returns a description of the live task that already owns a path overlapping p,
 // ignoring the creator and its ancestors (a child narrows what its parent owns).
+//
+// A finished task's paths can be owned again only by a follow-up created from above it
+// (its parent or another ancestor), so a coordinator can have a delivered file fixed or
+// extended while a different workstream still cannot take it. (Found by a real run: a
+// coordinator could not create a fix task for a report whose writer had finished.)
+// A failed or canceled task delivered nothing and owns nothing.
 func (k *Kernel) ownerOf(p string, creator *Task) string {
 	ancestors := map[string]bool{}
 	for t := creator; t != nil; t = k.st.Tasks[t.Parent] {
@@ -269,6 +275,15 @@ func (k *Kernel) ownerOf(p string, creator *Task) string {
 		t := k.st.Tasks[id]
 		if ancestors[id] || t.Status == StFailed || t.Status == StCanceled {
 			continue
+		}
+		if t.Status == StDone {
+			above := false
+			for a := k.st.Tasks[t.Parent]; a != nil && !above; a = k.st.Tasks[a.Parent] {
+				above = a.ID == creator.ID
+			}
+			if above {
+				continue
+			}
 		}
 		for _, o := range t.Outputs {
 			if overlaps(p, o) {
