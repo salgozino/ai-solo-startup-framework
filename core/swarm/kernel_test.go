@@ -178,21 +178,21 @@ func TestSwarm_ThreeLevelsAndDepthLimit(t *testing.T) {
 		"Goal":  {nt("lead1", "lead", "a"), nt("lead2", "lead", "b")},
 		"lead1": {nt("sub", "lead", "a/x")},
 		"lead2": {nt("w", "engineer", "b/x")},
-		"sub":   {nt("too-deep", "engineer", "a/x/y")}, // depth 2 is the last level: rejected
+		"sub":   {nt("too-deep", "engineer", "a/x/y")}, // never reached: see below
 	}), nil)
 	snap := run(t, k)
-	if sub := byTitle(snap, "sub"); sub.Status != StFailed || sub.Depth != 2 {
-		t.Fatalf("sub = %+v, want failed at depth 2 (its create_tasks must be refused)\n%s", sub, dump(k))
+	// lead1 sits at depth 1 and the limit is 2: its tasks are the last level, so staffing
+	// one with another lead is refused (that lead could neither delegate nor do the work).
+	if lead1 := byTitle(snap, "lead1"); lead1.Status != StFailed {
+		t.Fatalf("lead1 = %+v, want failed: its only task was a lead at the last level\n%s", lead1, dump(k))
 	}
-	if got := byTitle(snap, "too-deep").ID; got != "" {
-		t.Errorf("a task was created below the depth limit")
+	if byTitle(snap, "sub").ID != "" || byTitle(snap, "too-deep").ID != "" {
+		t.Errorf("a delegating role was staffed at the last level")
 	}
 	if byTitle(snap, "w").Status != StDone || task(snap, "t0").Status != StDone {
 		t.Errorf("the rest of the swarm did not finish:\n%s", dump(k))
 	}
-	if count(log, EvToolDenied) == 0 {
-		t.Errorf("no tool.denied event for the refused create_tasks")
-	}
+	_ = log
 }
 
 func TestSwarm_ConcurrencyIsCapped(t *testing.T) {
@@ -1055,4 +1055,34 @@ func TestCreateTasks_AFinishedTasksPathsCanBeOwnedByAFollowUp(t *testing.T) {
 	if fixErr != nil || byTitle(snap, "fix").Status != StDone {
 		t.Fatalf("follow-up on a delivered file was refused: %v\n%s", fixErr, dump(k))
 	}
+}
+
+func TestCreateTasks_ATaskAtTheDepthLimitCannotDelegate(t *testing.T) {
+	var err error
+	fn := func(k *Kernel, s TurnSpec) (port.ProviderResult, error) {
+		if tv := task(k.Snapshot(), s.TaskID); tv.Title == "lead" {
+			_, err = k.CreateTasks(s.TaskID, CreateTasksIn{Tasks: []NewTask{nt("w", "engineer", "a/x")}})
+		}
+		return planner(map[string][]NewTask{"Goal": {nt("lead", "lead", "a")}})(k, s)
+	}
+	// depth limit 1: the root's tasks are the last level; a lead there is refused outright
+	var rootErr error
+	root := func(k *Kernel, s TurnSpec) (port.ProviderResult, error) {
+		if s.TaskID == "t0" && s.Turn == 1 {
+			_, rootErr = k.CreateTasks(s.TaskID, CreateTasksIn{Tasks: []NewTask{nt("lead", "lead", "a")}})
+		}
+		return done(k, s)
+	}
+	k, _, _ := newTestKernel(t, root, func(c *Config) { c.Limits.MaxDepth = 1 })
+	run(t, k)
+	if rootErr == nil || !strings.Contains(rootErr.Error(), "last level") {
+		t.Errorf("lead at the last level: err = %v", rootErr)
+	}
+	// depth limit 0: nobody delegates at all
+	k, _, log := newTestKernel(t, fn, func(c *Config) { c.Limits.MaxDepth = 0 })
+	snap := run(t, k)
+	if len(snap.Tasks) != 1 || count(log, EvToolDenied) == 0 {
+		t.Errorf("with max_depth 0 the root still delegated:\n%s", dump(k))
+	}
+	_ = err
 }

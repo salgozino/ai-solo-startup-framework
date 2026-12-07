@@ -56,7 +56,10 @@ func (k *Kernel) prompt(t *Task, resume bool) string {
 		fmt.Fprintf(&b, "- You delegate. Call %s to see the roles, then call %s ONCE with every task of this phase: deps for ordering, outputs for the paths each task exclusively owns, review_by for a review panel on key deliverables. Your turn then ends and you are resumed with the results.\n", ToolListLibrary, ToolCreateTasks)
 		b.WriteString("- Either hand a whole workstream to a lead or staff it directly yourself, never both: a lead creates its own workers.\n")
 		b.WriteString("- Each brief states the objective, the exact output files, and the boundaries. Scale the plan to the goal: a small goal needs few tasks.\n")
-		fmt.Fprintf(&b, "- The swarm holds %d of %d tasks. Levels of delegation left below you: %d.\n", len(k.st.Tasks), lim.MaxTasks, lim.MaxDepth-t.Depth)
+		fmt.Fprintf(&b, "- The swarm holds %d of %d tasks.\n", len(k.st.Tasks), lim.MaxTasks)
+		if lim.MaxDepth-t.Depth <= 1 {
+			b.WriteString("- The tasks you create are the swarm's last level: staff them with worker roles only, not with leads.\n")
+		}
 	default:
 		fmt.Fprintf(&b, "- Do the work yourself, then call %s exactly once with a short summary and the artifact paths. A turn that ends without it is discarded.\n", ToolCompleteTask)
 	}

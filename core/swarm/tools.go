@@ -158,6 +158,8 @@ func (k *Kernel) CreateTasks(taskID string, in CreateTasksIn) (string, error) {
 			return reject("unknown role %q; call list_library", n.Role)
 		case r.Reviewer:
 			return reject("%q is a review-panel role; name it in review_by of the task to review", n.Role)
+		case r.CanDelegate && t.Depth+1 >= k.st.Limits.MaxDepth:
+			return reject("%q is a delegating role, and the tasks you create are the swarm's last level (depth limit %d): nobody could do its work. Staff the work directly with worker roles", n.Role, k.st.Limits.MaxDepth)
 		case n.Key == "" || keys[n.Key]:
 			return reject("every task needs a unique key (got %q)", n.Key)
 		case strings.TrimSpace(n.Title) == "" || strings.TrimSpace(n.Brief) == "":
