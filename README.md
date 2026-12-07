@@ -49,8 +49,10 @@ go build ./cmd/company
 | Risky action | A role asks for an action whose `risk` is `risky` | `swarm verdict <task> approve\|reject` |
 | Budget | `max_usd` or `wall` is reached | `swarm budget --usd N` to continue, `swarm wrapup` to close with what exists |
 
-A budget never fails a swarm: it pauses it. `reserve` keeps part of `max_usd` for the turns
-that close delegated work, so the swarm can still finish after new work has stopped.
+A budget never fails a swarm: it pauses it. Both limits stop *new* work first: `reserve`
+keeps part of `max_usd` for the turns that close delegated work, and the wall clock does not
+hold those turns at all, so `wrapup` can always close what exists. `wall` counts only the time
+with at least one turn running: waiting for you, or a stopped process, costs nothing.
 
 **Steering**: `pause` / `unpause`, `kill <task>` (cancels everything below it),
 `note <task> "<text>"` and `broadcast "<text>"` (read at the task's next turn). Run
@@ -60,12 +62,16 @@ that close delegated work, so the swarm can still finish after new work has stop
 
 - A delegating task waits for *all* its tasks before it is resumed; one slow task holds its parent.
 - A message to a task that is running is read only if that task runs another turn.
-- Cost is what the provider CLI reports, logged as it is reported (`turn.usage` events), so a
-  killed turn or a crashed process keeps what it spent. With pi that is per model call and was
-  checked to the cent against pi's raw output. Two gaps remain: a model call that is in flight
-  when the process is killed is never reported by any CLI, and claude-code reports cost only
-  when a turn ends, so a killed claude turn still logs $0. The figure is the CLI's own estimate
-  from token counts, not an invoice.
+- Cost is what the provider CLI reports, so it is the CLI's estimate from token counts, not an
+  invoice. With pi it is logged per model call as it happens (`turn.usage`) and survives a
+  killed task or a crashed process; it was checked to the cent against pi's raw output.
+  claude-code reports cost only in its final line: a canceled turn is interrupted first so
+  that line still arrives, but if the `company` process itself is killed during a claude turn,
+  that turn's cost is lost. On every provider, a model call in flight at the moment of a kill
+  is never reported.
+- After a crash, `swarm resume` first stops the agent processes the dead run left behind
+  (recorded in `<run>/pids`). The check that a recorded pid is still ours needs `/proc`, so
+  outside Linux orphans are left alone.
 - `memory.engram` and per-role `mcp_servers` work with the pi provider only.
 - No dashboard yet: the CLI and the control API (`transport/swarmapi`) are the interface.
 - The control API listens on loopback with a per-run token stored in `<run>/control.json` (0600).

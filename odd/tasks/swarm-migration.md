@@ -236,6 +236,11 @@ Every run used the built `company swarm` CLI against real provider CLIs. Run dir
 
 | v5-cost (pi + Haiku) | Exact cost across SIGKILL of the kernel, resume and `kill`; budget pause; `wrapup` | Done, 6 tasks, $0.28 of a $0.30 cap. After the SIGKILL the log already held the two running turns' spend ($0.036 and $0.021); the killed task kept its $0.06. A shim teed pi's raw output: 51 model calls, $0.2777981, 89,758 in / 23,148 out / 114,926 cache-read tokens — identical to the kernel's log. `wrapup` canceled the one pending task and the coordinator closed inside the reserve, naming the two missing chapters. |
 
+| v6-wall (pi + Haiku) | Wall-clock pause, `wrapup` and `budget --wall` after it, paused time not counted | Paused at the 30s limit once the running turn ended. First attempt: `wrapup` ran into the clock again and the swarm could not close (defect 10). After the fix `wrapup` closed it, naming the missing card. Second run: waited 68s paused, `budget --wall 2m` resumed it, finished with 76.8s active against 145s elapsed. |
+| v7-fifty (pi + Haiku) | 50+ real agents | Done: 53 agents on 2 levels (4 leads, 44 writers, 4 reviewers), 6 turns at once, 5m18s, $1.38, no failed task, 48 merges without a conflict. I counted the result: 40 cards and 4 indexes, none under 8 lines. |
+| v8-claudekill (claude-code + Haiku) | Cost of a killed claude turn, orphans after a hard kill | `swarm kill` on a running claude writer: its turn logged $0.0018 and 1,527 output tokens (before the fix: nothing). After SIGKILL of the kernel the claude process lived on for 13–38s (defect 11); with the fix, `resume` reported "stopped 1 agent process(es)" and the pid was gone. |
+| v9-notify ×3, v10-parked (pi + Haiku) | A coordinator notifying on its own; `verdict reject`; wall clock while parked | In 3 of 3 goals that asked to be told on Telegram, with no instruction about the tool, the coordinator requested `telegram_send`. Two were rejected from the CLI (not sent, task still closed), one approved. v10 waited 97s parked against a 60s wall limit and finished with 60.2s active (defect 12 before the fix). |
+
 Defects found by the real runs (each fixed with a regression test):
 
 1. Two engineers that only ran the tests both committed the same `__pycache__` file; the merge
@@ -256,26 +261,37 @@ Defects found by the real runs (each fixed with a regression test):
 9. A killed or interrupted turn logged $0. Fix: usage is logged as each model call reports it
    (`turn.usage`), and every adapter's error return keeps the usage it had.
 
+10. After a wall-clock pause, wrap-up hit the clock again and the swarm could never close. Fix:
+    the clock stops new work only; the pause says which limit closed it and the CLI hints `--wall`.
+11. A kernel killed hard leaves its agent CLI running. Fix: pids recorded per turn, orphans still
+    working inside the run directory are killed on the next start. claude now runs in its own
+    process group and is interrupted before it is killed, which is also what makes its cost arrive.
+12. A task parked on a risky action kept the wall clock running. Fix: the clock counts only time
+    with a turn running.
+
 Also verified without real models: 221 agents on 3 levels under `-race` (`TestScale_*`), and the
 whole CLI flow (plan gate, verdict, budget pause, operator commands, interrupt + resume) against
 scripted providers with real git worktrees (`cmd/company/swarm_test.go`).
 
 ### Still not validated
 
-- **Telegram delivery from a swarm.** No credentials on this machine. The path up to the gateway call
-  ran with a real model; delivery itself only against the fake gateway.
-- **opencode as a swarm provider.** The CLI is not installed here. Wired, unit-tested, never run.
-- **A coordinator that notifies on its own.** In v1 it was asked to and did not; in v3 it did only
-  when told "as your very last step call the telegram_send tool".
-- **Quality at 50+ real agents.** The largest real run had 19. Scale is proven on scripted agents.
-- **Wall-clock pause with real models.** Covered by tests only. (`wrapup` was validated in v5.)
-- **Orphan provider processes after a hard kill.** After SIGKILL of the kernel no `pi` process was
-  left (it exits when its stdout pipe breaks). Not checked for claude or opencode.
-- **Cost on claude-code and opencode under a kill.** claude reports cost only when a turn ends, so
-  a killed claude turn logs $0; opencode's per-step cost is kept when its turn errors but is not
-  streamed, so a hard kill of the kernel loses it. Neither was run. On every provider, a model call
-  in flight at the moment of a kill is never reported. The figure is the CLI's estimate, not a bill.
-- **OTel export and the dashboard** (P7), by decision.
+Two items, both blocked on something this machine does not have:
+
+- **Telegram delivery from a swarm.** No bot credentials here. Everything up to the gateway call ran
+  with real models (request, park, approve, reject); the send ended in "no gateway is configured".
+  The gateway itself is the one the company path already uses.
+- **opencode as a swarm provider.** The CLI is not installed here. Wired and unit-tested, never run.
+
+Known limits, measured, not hypotheses:
+
+- A coordinator asked to notify did so in 3 of 4 real runs (v1 did not). A notification that must
+  not be missed should not depend on a model's choice.
+- If the `company` process is killed during a claude turn, that turn's cost is lost: claude reports
+  cost only in its last line and nobody is left to read it.
+- On every provider, a model call in flight at the moment of a kill is never reported.
+- Orphan reaping needs `/proc`; outside Linux orphans are left alone.
+- Scale with real models was run to 53 agents, not beyond.
+- OTel export and the dashboard (P7) are not built, by decision.
 
 ## Tasks
 
