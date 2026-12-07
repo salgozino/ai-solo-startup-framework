@@ -234,6 +234,8 @@ Every run used the built `company swarm` CLI against real provider CLIs. Run dir
 | v3-claude (claude-code + Haiku) | The claude adapter in a swarm, risky action with a real model, verdict from the CLI | First attempt: both writers reported "permission denied" (defect 5). After the fix: done, 4 agents, $0.02; the model called `telegram_send`, the task parked, `swarm verdict t0 approve` released it. The send itself then failed with "no gateway is configured" — expected, this machine has no Telegram credentials. |
 | v4-depth (pi + Haiku) | Three levels with real models, `kill` on a running task | root → tech-lead → research-lead → 3 writers ran at depths 1, 2, 3. `swarm kill t5` interrupted the pi process; the lead was resumed and re-staffed that file. First attempt hit defect 6; the lead then re-created finished tasks (defect 7, binary built before that fix), used up its 6 turns, and its review panel rejected the result twice for file length, so the lead task ended `failed` with its work integrated. The run was still open when this was written. |
 
+| v5-cost (pi + Haiku) | Exact cost across SIGKILL of the kernel, resume and `kill`; budget pause; `wrapup` | Done, 6 tasks, $0.28 of a $0.30 cap. After the SIGKILL the log already held the two running turns' spend ($0.036 and $0.021); the killed task kept its $0.06. A shim teed pi's raw output: 51 model calls, $0.2777981, 89,758 in / 23,148 out / 114,926 cache-read tokens — identical to the kernel's log. `wrapup` canceled the one pending task and the coordinator closed inside the reserve, naming the two missing chapters. |
+
 Defects found by the real runs (each fixed with a regression test):
 
 1. Two engineers that only ran the tests both committed the same `__pycache__` file; the merge
@@ -251,6 +253,9 @@ Defects found by the real runs (each fixed with a regression test):
 8. Coordinators on pi had write tools and one copied a failed workstream's files itself.
    Fix: delegators get read-only built-ins on pi too.
 
+9. A killed or interrupted turn logged $0. Fix: usage is logged as each model call reports it
+   (`turn.usage`), and every adapter's error return keeps the usage it had.
+
 Also verified without real models: 221 agents on 3 levels under `-race` (`TestScale_*`), and the
 whole CLI flow (plan gate, verdict, budget pause, operator commands, interrupt + resume) against
 scripted providers with real git worktrees (`cmd/company/swarm_test.go`).
@@ -263,10 +268,13 @@ scripted providers with real git worktrees (`cmd/company/swarm_test.go`).
 - **A coordinator that notifies on its own.** In v1 it was asked to and did not; in v3 it did only
   when told "as your very last step call the telegram_send tool".
 - **Quality at 50+ real agents.** The largest real run had 19. Scale is proven on scripted agents.
-- **`wrapup` and wall-clock pause with real models.** Covered by tests only.
+- **Wall-clock pause with real models.** Covered by tests only. (`wrapup` was validated in v5.)
 - **Orphan provider processes after a hard kill.** After SIGKILL of the kernel no `pi` process was
   left (it exits when its stdout pipe breaks). Not checked for claude or opencode.
-- **Cost accuracy.** The usage of an interrupted or killed turn is not recorded.
+- **Cost on claude-code and opencode under a kill.** claude reports cost only when a turn ends, so
+  a killed claude turn logs $0; opencode's per-step cost is kept when its turn errors but is not
+  streamed, so a hard kill of the kernel loses it. Neither was run. On every provider, a model call
+  in flight at the moment of a kill is never reported. The figure is the CLI's estimate, not a bill.
 - **OTel export and the dashboard** (P7), by decision.
 
 ## Tasks

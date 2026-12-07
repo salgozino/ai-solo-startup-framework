@@ -60,8 +60,12 @@ that close delegated work, so the swarm can still finish after new work has stop
 
 - A delegating task waits for *all* its tasks before it is resumed; one slow task holds its parent.
 - A message to a task that is running is read only if that task runs another turn.
-- The usage of a turn that is killed or interrupted is not recorded, so real spend can be
-  slightly above the logged cost.
+- Cost is what the provider CLI reports, logged as it is reported (`turn.usage` events), so a
+  killed turn or a crashed process keeps what it spent. With pi that is per model call and was
+  checked to the cent against pi's raw output. Two gaps remain: a model call that is in flight
+  when the process is killed is never reported by any CLI, and claude-code reports cost only
+  when a turn ends, so a killed claude turn still logs $0. The figure is the CLI's own estimate
+  from token counts, not an invoice.
 - `memory.engram` and per-role `mcp_servers` work with the pi provider only.
 - No dashboard yet: the CLI and the control API (`transport/swarmapi`) are the interface.
 - The control API listens on loopback with a per-run token stored in `<run>/control.json` (0600).
