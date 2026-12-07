@@ -29,6 +29,9 @@ type notifier struct {
 	record  func(kind string, err error)
 	onError func(kind string, err error)
 
+	// backoff is the wait before the second attempt; the third waits twice as long.
+	backoff time.Duration
+
 	mu    sync.Mutex
 	title map[string]string
 	role  map[string]string
@@ -43,7 +46,8 @@ const maxNotification = 3500
 
 func newNotifier(gw port.Gateway, kinds []string, swarmID, runDir, resultDir string) *notifier {
 	n := &notifier{gw: gw, on: map[string]bool{}, swarmID: swarmID, runDir: runDir, result: resultDir,
-		title: map[string]string{}, role: map[string]string{}, queue: make(chan notification, 256), done: make(chan struct{})}
+		title: map[string]string{}, role: map[string]string{}, queue: make(chan notification, 256), done: make(chan struct{}),
+		backoff: 2 * time.Second}
 	for _, k := range kinds {
 		n.on[k] = true
 	}
@@ -54,9 +58,20 @@ func newNotifier(gw port.Gateway, kinds []string, swarmID, runDir, resultDir str
 func (n *notifier) work() {
 	defer close(n.done)
 	for msg := range n.queue {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		err := n.gw.Send(ctx, port.OutboundMessage{Channel: "telegram", Body: msg.text})
-		cancel()
+		// A notification the owner asked for must not be lost to one dropped connection
+		// (a real run lost one to "connection reset by peer"): try three times.
+		var err error
+		for attempt := 0; attempt < 3; attempt++ {
+			if attempt > 0 {
+				time.Sleep(n.backoff * time.Duration(attempt))
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			err = n.gw.Send(ctx, port.OutboundMessage{Channel: "telegram", Body: msg.text})
+			cancel()
+			if err == nil {
+				break
+			}
+		}
 		if n.record != nil {
 			n.record(msg.kind, err)
 		}

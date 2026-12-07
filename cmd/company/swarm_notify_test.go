@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/salgozino/ai-solo-startup-framework/config"
+	"github.com/salgozino/ai-solo-startup-framework/core/port"
 	"github.com/salgozino/ai-solo-startup-framework/core/port/fake"
 	"github.com/salgozino/ai-solo-startup-framework/core/swarm"
 )
@@ -91,6 +93,7 @@ func TestNotifier_OnlyTheKindsAskedForAreSent(t *testing.T) {
 func TestNotifier_AFailedSendIsReportedAndLongTextIsCut(t *testing.T) {
 	gw := &fake.Gateway{ReturnErr: errors.New("telegram: 401 unauthorized")}
 	n := newNotifier(gw, []string{config.NotifyDone}, "swarm-x", "/r", "/r/w")
+	n.backoff = time.Millisecond
 	var failed []string
 	n.onError = func(kind string, err error) { failed = append(failed, kind+": "+err.Error()) }
 	n.Observe(swarm.Event{Type: swarm.EvSwarmFinished, Data: swarm.Data{Status: swarm.StDone, Summary: strings.Repeat("x", 9000)}})
@@ -157,5 +160,45 @@ func TestSwarmCLI_FrameworkNotificationsAreSentAndLogged(t *testing.T) {
 	}
 	if strings.Join(sent, ",") != "plan,approval,done" {
 		t.Errorf("notify.sent events = %v", sent)
+	}
+}
+
+// flaky fails the first n sends, like a connection that is reset and then works.
+type flaky struct {
+	fake.Gateway
+	failures int
+	attempts int
+}
+
+func (g *flaky) Send(ctx context.Context, m port.OutboundMessage) error {
+	g.attempts++
+	if g.attempts <= g.failures {
+		return errors.New("read: connection reset by peer")
+	}
+	return g.Gateway.Send(ctx, m)
+}
+
+func TestNotifier_ADroppedConnectionIsRetriedBeforeGivingUp(t *testing.T) {
+	finished := swarm.Event{Type: swarm.EvSwarmFinished, Data: swarm.Data{Status: swarm.StDone, Summary: "ok"}}
+	for name, tc := range map[string]struct {
+		failures, wantAttempts, wantDelivered int
+		wantErr                               bool
+	}{
+		"recovers on the third attempt": {2, 3, 1, false},
+		"gives up after three":          {5, 3, 0, true},
+	} {
+		gw := &flaky{failures: tc.failures}
+		n := newNotifier(gw, []string{config.NotifyDone}, "swarm-x", "/r", "/r/w")
+		n.backoff = time.Millisecond
+		var recorded []error
+		n.record = func(_ string, err error) { recorded = append(recorded, err) }
+		n.Observe(finished)
+		n.Close(5 * time.Second)
+		if gw.attempts != tc.wantAttempts || gw.CallCount() != tc.wantDelivered {
+			t.Errorf("%s: attempts=%d delivered=%d", name, gw.attempts, gw.CallCount())
+		}
+		if len(recorded) != 1 || (recorded[0] != nil) != tc.wantErr {
+			t.Errorf("%s: recorded = %v", name, recorded)
+		}
 	}
 }

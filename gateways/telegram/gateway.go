@@ -82,6 +82,22 @@ func NewWithBase(tokenEnvName, ownerEnvName, base string) (*TelegramGateway, err
 	}, nil
 }
 
+// scrub removes the request URL from err. The Bot API carries the token in the URL path,
+// and Go's HTTP errors (*url.Error) quote the whole URL in their text, so an unscrubbed
+// network failure would put the token in every log that records the error. The cause is
+// kept (errors.Is/As still reach it); as a last line of defense any remaining occurrence
+// of the token is replaced.
+func (g *TelegramGateway) scrub(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = fmt.Errorf("%s: %w", ue.Op, ue.Err)
+	}
+	if g.token != "" && strings.Contains(err.Error(), g.token) {
+		return errors.New(strings.ReplaceAll(err.Error(), g.token, "<redacted>"))
+	}
+	return err
+}
+
 // Send delivers msg over the Telegram Bot API to the configured owner.
 // The recipient is always the owner — any recipient-like field in msg.Metadata is ignored.
 // Returns an error if the channel is unknown, the HTTP request fails, or the API reports
@@ -100,13 +116,13 @@ func (g *TelegramGateway) Send(ctx context.Context, msg port.OutboundMessage) er
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint,
 		strings.NewReader(form.Encode()))
 	if err != nil {
-		return fmt.Errorf("telegram: build request: %w", err)
+		return fmt.Errorf("telegram: build request: %w", g.scrub(err))
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("telegram: HTTP request failed: %w", err)
+		return fmt.Errorf("telegram: HTTP request failed: %w", g.scrub(err))
 	}
 	defer resp.Body.Close() //nolint:errcheck
 
