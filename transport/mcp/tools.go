@@ -167,8 +167,14 @@ func newReceipt() string {
 // outside risk_policy: no company.yaml declaration is needed, and the supervisor strips
 // them from the intents before classification, so they never reach the policy engine, a
 // gateway or the delegator. A policy key that collides with a control tool name is ignored.
-func registerTools(srv *gomcp.Server, tenant string, policies map[string]config.Policy, registry *Registry) {
-	kinds := []string{port.KindFinishTask}
+//
+// withControl is false for a swarm: there a turn closes its task with the swarm tools
+// (complete_task / submit_review), so finish_task is not offered at all.
+func registerTools(srv *gomcp.Server, tenant string, policies map[string]config.Policy, registry *Registry, withControl bool) {
+	var kinds []string
+	if withControl {
+		kinds = append(kinds, port.KindFinishTask)
+	}
 	for kind := range policies {
 		if kind != port.KindFinishTask {
 			kinds = append(kinds, kind)
