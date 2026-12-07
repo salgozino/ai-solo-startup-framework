@@ -12,7 +12,8 @@ Built on the [A2A protocol](https://a2a-protocol.org/latest/) (Linux Foundation)
 
 Besides a company of fixed agents, the framework runs **swarms**: you give one goal, a
 coordinator staffs it from a library of role agents, and the swarm works under hard budgets
-and the same fail-closed risk policy. See [examples/swarm](examples/swarm).
+and the same fail-closed risk policy. **Step-by-step guide:
+[examples/swarm/README.md](examples/swarm/README.md).**
 
 ```bash
 go build ./cmd/company
