@@ -39,6 +39,7 @@ const (
 	EvAgentSpawned     = "agent.spawned"
 	EvTurnStarted      = "turn.started"
 	EvTurnEnded        = "turn.ended"
+	EvTurnUsage        = "turn.usage" // usage reported while the turn runs; logged at once so a crash cannot lose it
 	EvTaskWaiting      = "task.waiting"
 	EvTaskInReview     = "task.in_review"
 	EvTaskRework       = "task.rework"
@@ -80,21 +81,24 @@ type Event struct {
 
 // Data is the payload of an event: a flat union, each event type sets the fields it needs.
 type Data struct {
-	Goal       string      `json:"goal,omitempty"`
-	Limits     *Limits     `json:"limits,omitempty"`
-	Title      string      `json:"title,omitempty"`
-	Role       string      `json:"role,omitempty"`
-	Brief      string      `json:"brief,omitempty"`
-	Kind       string      `json:"kind,omitempty"`
-	Parent     string      `json:"parent,omitempty"`
-	ReviewOf   string      `json:"review_of,omitempty"`
-	Depth      int         `json:"depth,omitempty"`
-	Deps       []string    `json:"deps,omitempty"`
-	ReviewBy   []string    `json:"review_by,omitempty"`
-	Outputs    []string    `json:"outputs,omitempty"`
-	Turn       int         `json:"turn,omitempty"`
-	Resumed    bool        `json:"resumed,omitempty"`
+	Goal     string   `json:"goal,omitempty"`
+	Limits   *Limits  `json:"limits,omitempty"`
+	Title    string   `json:"title,omitempty"`
+	Role     string   `json:"role,omitempty"`
+	Brief    string   `json:"brief,omitempty"`
+	Kind     string   `json:"kind,omitempty"`
+	Parent   string   `json:"parent,omitempty"`
+	ReviewOf string   `json:"review_of,omitempty"`
+	Depth    int      `json:"depth,omitempty"`
+	Deps     []string `json:"deps,omitempty"`
+	ReviewBy []string `json:"review_by,omitempty"`
+	Outputs  []string `json:"outputs,omitempty"`
+	Turn     int      `json:"turn,omitempty"`
+	Resumed  bool     `json:"resumed,omitempty"`
+	// Usage is what this event adds to the account. In turn.ended it is only what
+	// turn.usage events had not already reported; TurnUsage is the whole turn.
 	Usage      *port.Usage `json:"usage,omitempty"`
+	TurnUsage  *port.Usage `json:"turn_usage,omitempty"`
 	SwarmUSD   float64     `json:"swarm_usd,omitempty"`
 	Error      string      `json:"error,omitempty"`
 	On         []string    `json:"on,omitempty"`

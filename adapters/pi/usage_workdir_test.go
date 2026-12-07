@@ -40,13 +40,18 @@ func TestParseStream_SumsUsageOfAssistantMessages(t *testing.T) {
 {"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"a"}],"usage":{"input":10,"output":2,"cacheRead":100,"cost":{"total":0.01}}}}
 {"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"b"}],"usage":{"input":5,"output":3,"cacheRead":50,"cost":{"total":0.02}}}}
 `
-	res, err := parseStream(strings.NewReader(stream), 1<<20)
+	var seen []port.Usage
+	res, err := parseStream(strings.NewReader(stream), 1<<20, func(u port.Usage) { seen = append(seen, u) })
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := port.Usage{InputTokens: 15, OutputTokens: 5, CacheReadTokens: 150, CostUSD: 0.03}
 	if res.usage != want {
 		t.Fatalf("usage = %+v, want %+v", res.usage, want)
+	}
+	// each assistant message is reported as it is read, and the increments sum to the total
+	if len(seen) != 2 || seen[0].Add(seen[1]) != want || seen[0].CostUSD != 0.01 {
+		t.Fatalf("increments = %+v", seen)
 	}
 }
 
@@ -57,5 +62,35 @@ func TestToolsAllowlist_BuiltinToolsCanBeNarrowed(t *testing.T) {
 	a := New("pi", Options{BuiltinTools: []string{"read"}, PolicyActionKinds: []string{"create_tasks"}}, "", "", nil)
 	if got := a.toolsAllowlist(true); got != "read,mcp__framework__create_tasks,mcp__framework__finish_task" {
 		t.Errorf("narrowed allowlist = %q", got)
+	}
+}
+
+// A turn that is killed has still spent what the CLI reported before dying: the error
+// return must carry it, and the observer must have seen it while the process was alive.
+func TestRunTask_KilledTurnStillReportsTheUsageSeenSoFar(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "slow-cli")
+	script := `#!/bin/sh
+echo '{"type":"message_end","message":{"role":"assistant","content":[],"usage":{"input":10,"output":2,"cacheRead":5,"cost":{"total":0.04}}}}'
+exec sleep 30
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	observed := make(chan port.Usage, 1)
+	ctx = port.WithUsageObserver(ctx, func(u port.Usage) {
+		observed <- u
+		cancel() // kill the turn as soon as its first model call was reported
+	})
+	res, err := New(bin, Options{}, "", "", nil).RunTask(ctx, "t1", "hi")
+	if err == nil {
+		t.Fatal("a killed turn must return an error")
+	}
+	want := port.Usage{InputTokens: 10, OutputTokens: 2, CacheReadTokens: 5, CostUSD: 0.04}
+	if res.Usage != want {
+		t.Errorf("usage on the error return = %+v, want %+v", res.Usage, want)
+	}
+	if got := <-observed; got != want {
+		t.Errorf("observed = %+v, want %+v", got, want)
 	}
 }

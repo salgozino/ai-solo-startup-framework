@@ -180,7 +180,7 @@ func (s *State) apply(e Event) {
 		s.instances[t.Role]++
 	case EvTurnStarted:
 		t.Status, t.Turns, t.Resumed, t.Inbox, t.closing, t.Unowned = StRunning, d.Turn, d.Resumed, nil, nil, nil
-	case EvTurnEnded:
+	case EvTurnEnded, EvTurnUsage:
 		if d.Usage != nil {
 			t.USD += d.Usage.CostUSD
 			s.USD += d.Usage.CostUSD

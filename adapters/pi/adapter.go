@@ -333,23 +333,25 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 		case <-parseDone:
 		}
 	}()
-	parsed, readErr := parseStream(stdout, a.limit)
+	parsed, readErr := parseStream(stdout, a.limit, func(u port.Usage) { port.ObserveUsage(ctx, u) })
 	close(parseDone)
 
+	// Every error return below still carries the usage read so far: a turn that is killed
+	// or fails has already spent what the CLI reported.
 	waitErr := cmd.Wait()
 
 	if ctx.Err() != nil {
-		return port.ProviderResult{}, fmt.Errorf("pi: deadline exceeded: %w", ctx.Err())
+		return port.ProviderResult{Usage: parsed.usage}, fmt.Errorf("pi: deadline exceeded: %w", ctx.Err())
 	}
 	if waitErr != nil {
-		return port.ProviderResult{}, fmt.Errorf("pi: %w\nstderr: %s\nstdout: %s", waitErr, stderrBuf.String(), parsed.raw)
+		return port.ProviderResult{Usage: parsed.usage}, fmt.Errorf("pi: %w\nstderr: %s\nstdout: %s", waitErr, stderrBuf.String(), parsed.raw)
 	}
 	if readErr != nil {
-		return port.ProviderResult{}, fmt.Errorf("pi: read output: %w", readErr)
+		return port.ProviderResult{Usage: parsed.usage}, fmt.Errorf("pi: read output: %w", readErr)
 	}
 	// Failure detection runs regardless of truncation.
 	if parsed.failure != "" {
-		return port.ProviderResult{}, fmt.Errorf("pi: model call failed: %s\nstderr: %s", parsed.failure, stderrBuf.String())
+		return port.ProviderResult{Usage: parsed.usage}, fmt.Errorf("pi: model call failed: %s\nstderr: %s", parsed.failure, stderrBuf.String())
 	}
 
 	output, truncated := parsed.text, parsed.textTruncated
@@ -486,6 +488,7 @@ type streamResult struct {
 	raw           []byte     // first limit bytes of stdout, for the raw-text fallback
 	rawTruncated  bool       // stdout exceeded limit
 	usage         port.Usage // summed over every assistant message_end
+	onUsage       func(port.Usage)
 }
 
 // parseStream reads r to EOF line by line. It extracts, in stream order, the text blocks of
@@ -498,8 +501,12 @@ type streamResult struct {
 // recognised reports whether at least one line was a JSON object with a non-empty "type".
 // When true the extracted text is authoritative even when empty; when false the caller
 // falls back to the raw output.
-func parseStream(r io.Reader, limit int64) (streamResult, error) {
+//
+// onUsage, when non-nil, is called with the usage of each assistant message_end as it is
+// read, so the caller can account for it before the process ends.
+func parseStream(r io.Reader, limit int64, onUsage func(port.Usage)) (streamResult, error) {
 	var res streamResult
+	res.onUsage = onUsage
 	var text strings.Builder
 	br := bufio.NewReaderSize(r, 64<<10)
 	var line []byte
@@ -567,10 +574,11 @@ func (res *streamResult) handleLine(line []byte, text *strings.Builder, limit in
 		return
 	}
 	if u := ev.Message.Usage; u != nil {
-		res.usage.InputTokens += u.Input
-		res.usage.OutputTokens += u.Output
-		res.usage.CacheReadTokens += u.CacheRead
-		res.usage.CostUSD += u.Cost.Total
+		inc := port.Usage{InputTokens: u.Input, OutputTokens: u.Output, CacheReadTokens: u.CacheRead, CostUSD: u.Cost.Total}
+		res.usage = res.usage.Add(inc)
+		if res.onUsage != nil {
+			res.onUsage(inc)
+		}
 	}
 	for _, block := range ev.Message.Content {
 		if block.Type != "text" {

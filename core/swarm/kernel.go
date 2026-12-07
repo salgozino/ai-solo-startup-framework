@@ -353,6 +353,16 @@ func (k *Kernel) startTurn(ctx context.Context, t *Task, resume bool) {
 	}
 	k.cancels[t.ID] = cancel
 	spec := TurnSpec{TaskID: t.ID, Agent: t.Agent, Role: t.Role, Prompt: prompt, Dir: dir, Turn: t.Turns}
+	turn := t.Turns
+	// Usage is logged as the provider reports it, not only when the turn ends: a turn
+	// that is killed, or a process that dies, has still spent it.
+	var reported port.Usage
+	tctx = port.WithUsageObserver(tctx, func(u port.Usage) {
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		reported = reported.Add(u)
+		k.emit(EvTurnUsage, t, Data{Turn: turn, Usage: &u})
+	})
 	go func() {
 		res, err := k.cfg.Runner.RunTurn(tctx, spec)
 		cancel()
@@ -361,8 +371,14 @@ func (k *Kernel) startTurn(ctx context.Context, t *Task, resume bool) {
 		defer k.kick()
 		delete(k.cancels, t.ID)
 		k.running--
-		usage := res.Usage
-		d := Data{Turn: t.Turns, Usage: &usage, SwarmUSD: k.st.USD + usage.CostUSD}
+		total := res.Usage
+		if total == (port.Usage{}) {
+			total = reported // the provider returned nothing on its way out
+		}
+		// Only what was not already logged is added now.
+		usage := port.Usage{InputTokens: max(total.InputTokens-reported.InputTokens, 0), OutputTokens: max(total.OutputTokens-reported.OutputTokens, 0),
+			CacheReadTokens: max(total.CacheReadTokens-reported.CacheReadTokens, 0), CostUSD: max(total.CostUSD-reported.CostUSD, 0)}
+		d := Data{Turn: turn, Usage: &usage, TurnUsage: &total, SwarmUSD: k.st.USD + usage.CostUSD}
 		if err != nil {
 			d.Error = err.Error()
 		}

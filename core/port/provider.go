@@ -49,6 +49,30 @@ type Usage struct {
 	CostUSD         float64 `json:"cost_usd"`
 }
 
+// Add returns the field-wise sum of u and v.
+func (u Usage) Add(v Usage) Usage {
+	return Usage{InputTokens: u.InputTokens + v.InputTokens, OutputTokens: u.OutputTokens + v.OutputTokens,
+		CacheReadTokens: u.CacheReadTokens + v.CacheReadTokens, CostUSD: u.CostUSD + v.CostUSD}
+}
+
+type usageObserverKey struct{}
+
+// WithUsageObserver returns a context that asks RunTask to report usage as the CLI
+// reports it, one call per increment, instead of only in the final ProviderResult. A
+// caller that logs each increment keeps an exact account even when the turn is killed or
+// the process dies mid-turn. The increments sum to ProviderResult.Usage. Adapters whose
+// CLI reports usage only at the end never call it.
+func WithUsageObserver(ctx context.Context, fn func(Usage)) context.Context {
+	return context.WithValue(ctx, usageObserverKey{}, fn)
+}
+
+// ObserveUsage reports one usage increment to the observer set by WithUsageObserver, if any.
+func ObserveUsage(ctx context.Context, u Usage) {
+	if fn, ok := ctx.Value(usageObserverKey{}).(func(Usage)); ok && fn != nil {
+		fn(u)
+	}
+}
+
 type workDirKey struct{}
 
 // WithWorkDir returns a context that asks RunTask to start the provider CLI in dir.

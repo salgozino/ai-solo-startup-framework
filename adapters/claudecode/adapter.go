@@ -363,17 +363,18 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 	waitErr := cmd.Wait()
 
 	// Prioritise context cancellation: if ctx is done the kill error is expected.
+	// Error returns below keep whatever usage the CLI had reported before it stopped.
 	if ctx.Err() != nil {
-		return port.ProviderResult{}, fmt.Errorf("claudecode: deadline exceeded: %w", ctx.Err())
+		return port.ProviderResult{Usage: parseUsage(buf.Bytes())}, fmt.Errorf("claudecode: deadline exceeded: %w", ctx.Err())
 	}
 	if waitErr != nil {
 		// Non-zero exit → failure outcome (threat-matrix case d). Include captured
 		// stderr and stdout so callers receive actionable diagnostics rather than
 		// opaque exit codes. Some CLI errors land on stdout, not stderr.
-		return port.ProviderResult{}, fmt.Errorf("claudecode: %w\nstderr: %s\nstdout: %s", waitErr, stderrBuf.String(), buf.String())
+		return port.ProviderResult{Usage: parseUsage(buf.Bytes())}, fmt.Errorf("claudecode: %w\nstderr: %s\nstdout: %s", waitErr, stderrBuf.String(), buf.String())
 	}
 	if readErr != nil {
-		return port.ProviderResult{}, fmt.Errorf("claudecode: read output: %w", readErr)
+		return port.ProviderResult{Usage: parseUsage(buf.Bytes())}, fmt.Errorf("claudecode: read output: %w", readErr)
 	}
 
 	var output string

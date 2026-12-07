@@ -273,16 +273,17 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 	waitErr := cmd.Wait()
 
 	// Prioritise context cancellation: if ctx is done the kill error is expected.
+	// Error returns below keep whatever usage the CLI had reported before it stopped.
 	if ctx.Err() != nil {
-		return port.ProviderResult{}, fmt.Errorf("opencode: deadline exceeded: %w", ctx.Err())
+		return port.ProviderResult{Usage: parseUsage(buf.Bytes())}, fmt.Errorf("opencode: deadline exceeded: %w", ctx.Err())
 	}
 	if waitErr != nil {
 		// Non-zero exit → failure outcome. Include captured stderr and stdout
 		// so callers receive actionable diagnostics. Some CLI errors land on stdout.
-		return port.ProviderResult{}, fmt.Errorf("opencode: %w\nstderr: %s\nstdout: %s", waitErr, stderrBuf.String(), buf.String())
+		return port.ProviderResult{Usage: parseUsage(buf.Bytes())}, fmt.Errorf("opencode: %w\nstderr: %s\nstdout: %s", waitErr, stderrBuf.String(), buf.String())
 	}
 	if readErr != nil {
-		return port.ProviderResult{}, fmt.Errorf("opencode: read output: %w", readErr)
+		return port.ProviderResult{Usage: parseUsage(buf.Bytes())}, fmt.Errorf("opencode: read output: %w", readErr)
 	}
 
 	var output string

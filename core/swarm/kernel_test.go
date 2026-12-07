@@ -1105,3 +1105,118 @@ func TestPrompt_AResumedDelegatorSeesEveryTaskItCreatedNotOnlyTheLastBatch(t *te
 		t.Errorf("third prompt must list batch1 as earlier and batch2 as the last batch:\n%s", p)
 	}
 }
+
+// usageKernel runs one engineer task whose turn is played by engineer; the root plans and closes for free.
+func usageKernel(t *testing.T, log Log, engineer func(ctx context.Context, k *Kernel, s TurnSpec) (port.ProviderResult, error)) *Kernel {
+	t.Helper()
+	lib, err := LoadLibrary("testdata/library")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var k *Kernel
+	runner := runnerFunc(func(ctx context.Context, s TurnSpec) (port.ProviderResult, error) {
+		switch {
+		case s.Role == "engineer":
+			return engineer(ctx, k, s)
+		case s.Turn == 1:
+			_, err := k.CreateTasks(s.TaskID, CreateTasksIn{Tasks: []NewTask{nt("a", "engineer", "x")}})
+			return port.ProviderResult{}, err
+		}
+		_, err := k.CompleteTask(s.TaskID, CompleteTaskIn{Summary: "closed"})
+		return port.ProviderResult{}, err
+	})
+	if k, err = New(Config{Swarm: "s1", Goal: "g", Library: lib, Limits: testLimits(), Log: log, Runner: runner}); err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+func near(a, b float64) bool { return a-b < 1e-9 && b-a < 1e-9 }
+
+func TestUsage_IncrementsAreLoggedAsReportedAndNeverCountedTwice(t *testing.T) {
+	log := &MemLog{}
+	k := usageKernel(t, log, func(ctx context.Context, k *Kernel, s TurnSpec) (port.ProviderResult, error) {
+		port.ObserveUsage(ctx, port.Usage{InputTokens: 100, CostUSD: 0.01})
+		if got := k.Snapshot().USD; !near(got, 0.01) {
+			t.Errorf("swarm cost while the turn runs = %v, want 0.01 already", got)
+		}
+		port.ObserveUsage(ctx, port.Usage{InputTokens: 50, OutputTokens: 7, CostUSD: 0.02})
+		_, err := k.CompleteTask(s.TaskID, CompleteTaskIn{Summary: "ok"})
+		return port.ProviderResult{Usage: port.Usage{InputTokens: 150, OutputTokens: 7, CostUSD: 0.03}}, err
+	})
+	snap := run(t, k)
+	if !near(snap.USD, 0.03) || snap.InTokens != 150 || snap.OutTokens != 7 || !near(task(snap, "t1").USD, 0.03) {
+		t.Fatalf("usd=%v in=%d out=%d task=%v, want 0.03 / 150 / 7 / 0.03", snap.USD, snap.InTokens, snap.OutTokens, task(snap, "t1").USD)
+	}
+	evs, _ := log.Read(0)
+	for _, e := range evs {
+		if e.Type == EvTurnEnded && e.Task == "t1" {
+			if e.Data.Usage.CostUSD != 0 || !near(e.Data.TurnUsage.CostUSD, 0.03) {
+				t.Errorf("turn.ended adds %v and reports a turn total of %v; want 0 and 0.03", e.Data.Usage.CostUSD, e.Data.TurnUsage.CostUSD)
+			}
+		}
+	}
+	if count(log, EvTurnUsage) != 2 {
+		t.Errorf("turn.usage events = %d, want 2", count(log, EvTurnUsage))
+	}
+}
+
+func TestUsage_AProviderThatReportsOnlyAtTheEndIsCountedOnce(t *testing.T) {
+	k := usageKernel(t, &MemLog{}, func(ctx context.Context, k *Kernel, s TurnSpec) (port.ProviderResult, error) {
+		_, err := k.CompleteTask(s.TaskID, CompleteTaskIn{Summary: "ok"})
+		return port.ProviderResult{Usage: port.Usage{CostUSD: 0.07}}, err
+	})
+	if snap := run(t, k); !near(snap.USD, 0.07) {
+		t.Fatalf("usd = %v, want 0.07", snap.USD)
+	}
+}
+
+func TestUsage_AKilledTurnKeepsWhatItSpent(t *testing.T) {
+	started := make(chan struct{})
+	k := usageKernel(t, &MemLog{}, func(ctx context.Context, k *Kernel, s TurnSpec) (port.ProviderResult, error) {
+		port.ObserveUsage(ctx, port.Usage{CostUSD: 0.04})
+		close(started)
+		<-ctx.Done()
+		return port.ProviderResult{}, ctx.Err() // like an adapter that returns nothing when killed
+	})
+	go func() {
+		<-started
+		if err := k.Kill("t1"); err != nil {
+			t.Error(err)
+		}
+	}()
+	snap := run(t, k)
+	if tv := task(snap, "t1"); tv.Status != StFailed || !near(tv.USD, 0.04) || !near(snap.USD, 0.04) {
+		t.Fatalf("killed task = %+v, swarm usd = %v; want its 0.04 kept", tv, snap.USD)
+	}
+}
+
+func TestUsage_SurvivesAProcessThatDiesMidTurn(t *testing.T) {
+	log := &MemLog{}
+	crash, die := context.WithCancel(context.Background())
+	k1 := usageKernel(t, log, func(ctx context.Context, k *Kernel, s TurnSpec) (port.ProviderResult, error) {
+		port.ObserveUsage(ctx, port.Usage{CostUSD: 0.05})
+		die()
+		select {} // the process is gone: this turn never returns and never logs its end
+	})
+	go k1.Run(crash) //nolint:errcheck // abandoned on purpose
+	<-crash.Done()
+	waitFor(t, func() bool { return count(log, EvTurnUsage) == 1 })
+	// a hard kill: only what is already in the log exists. Rebuild from a copy of it.
+	evs, _ := log.Read(0)
+	dead := &MemLog{}
+	for _, e := range evs {
+		if e.Type == EvTurnEnded && e.Task == "t1" {
+			t.Fatal("the dead turn logged its end; the test no longer simulates a hard kill")
+		}
+		dead.Append(e)
+	}
+	k2 := usageKernel(t, dead, func(ctx context.Context, k *Kernel, s TurnSpec) (port.ProviderResult, error) {
+		_, err := k.CompleteTask(s.TaskID, CompleteTaskIn{Summary: "ok"})
+		return port.ProviderResult{Usage: port.Usage{CostUSD: 0.01}}, err
+	})
+	snap := run(t, k2)
+	if !near(snap.USD, 0.06) || !near(task(snap, "t1").USD, 0.06) {
+		t.Fatalf("usd after recovery = %v (task %v), want the dead turn's 0.05 plus the rerun's 0.01", snap.USD, task(snap, "t1").USD)
+	}
+}
