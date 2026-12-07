@@ -57,6 +57,9 @@ func (k *Kernel) prompt(t *Task, resume bool) string {
 	default:
 		fmt.Fprintf(&b, "- Do the work yourself, then call %s exactly once with a short summary and the artifact paths. A turn that ends without it is discarded.\n", ToolCompleteTask)
 	}
+	for _, rule := range k.cfg.ExtraRules {
+		b.WriteString("- " + rule + "\n")
+	}
 	if len(role.AllowedActions) > 0 {
 		fmt.Fprintf(&b, "- Actions you may request: %s. They are checked by the risk policy and may need the human's approval; a request is not a result.\n", strings.Join(role.AllowedActions, ", "))
 	}

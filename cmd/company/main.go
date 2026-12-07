@@ -19,7 +19,7 @@ import (
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintf(os.Stderr, "usage: company <command> [args]\n")
-		fmt.Fprintf(os.Stderr, "commands:\n  materialize <company.yaml>\n")
+		fmt.Fprintf(os.Stderr, "commands:\n  materialize <company.yaml>\n  swarm <command>              run and steer a swarm (company swarm help)\n")
 		os.Exit(1)
 	}
 
@@ -31,6 +31,11 @@ func main() {
 		}
 		if err := runMaterialize(os.Args[2]); err != nil {
 			fmt.Fprintf(os.Stderr, "materialize: %v\n", err)
+			os.Exit(1)
+		}
+	case "swarm":
+		if err := runSwarmCmd(os.Args[2:], os.Stdout, os.Stderr); err != nil {
+			fmt.Fprintf(os.Stderr, "swarm: %v\n", err)
 			os.Exit(1)
 		}
 	default:

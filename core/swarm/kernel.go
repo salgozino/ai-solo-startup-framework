@@ -56,6 +56,9 @@ type Config struct {
 	Policy   *policy.Engine
 	Policies map[string]config.Policy
 	Gateway  port.Gateway
+	// ExtraRules are appended to the rules of every work turn (e.g. how to use the
+	// shared memory the composition root wired in).
+	ExtraRules []string
 	// OnEvent observes every event after it is logged and applied. It is called with the
 	// kernel lock held: it must not call back into the kernel and must not block.
 	OnEvent func(Event)
