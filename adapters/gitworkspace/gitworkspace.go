@@ -157,7 +157,8 @@ func (w *Workspace) Checkpoint(t swarm.TaskView) ([]string, error) {
 
 // discard reverts every uncommitted change in dir. Ignored files (caches) stay.
 func (w *Workspace) discard(dir string) error {
-	if _, err := w.git(dir, "checkout", "-q", "--", "."); err != nil {
+	// reset --hard, not `checkout -- .`: the latter fails on a tree with no tracked files.
+	if _, err := w.git(dir, "reset", "-q", "--hard"); err != nil {
 		return err
 	}
 	_, err := w.git(dir, "clean", "-fdq")

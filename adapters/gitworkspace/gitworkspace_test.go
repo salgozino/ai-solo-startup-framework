@@ -248,3 +248,29 @@ func TestSiblingsThatOnlyRanTheTestsDoNotConflictOnCaches(t *testing.T) {
 		t.Errorf("a cache file was integrated")
 	}
 }
+
+// Found by a real run: a lead that wrote nothing has no tracked files of its own, and
+// cleaning its tree before a merge must not fail on that.
+func TestIntegratingIntoAParentWithAnEmptyTree(t *testing.T) {
+	w := newWS(t)
+	prepare(t, w, root)
+	if _, err := w.git(w.repo(), "rm", "-q", ".gitignore"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.git(w.repo(), "commit", "-q", "-m", "empty tree"); err != nil {
+		t.Fatal(err)
+	}
+	lead := owning("t1", "t0", "research")
+	leadDir := prepare(t, w, lead)
+	child := owning("t2", "t1", "research/a.md")
+	write(t, prepare(t, w, child), "research/a.md", "finding")
+	if err := w.Integrate(child); err != nil {
+		t.Fatalf("integrating into a lead with an empty tree: %v", err)
+	}
+	if err := w.Integrate(lead); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, leadDir, "research/a.md") != "finding" || read(t, w.Dir(), "research/a.md") != "finding" {
+		t.Errorf("the finding did not reach the lead and the root")
+	}
+}
