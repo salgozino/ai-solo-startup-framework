@@ -1086,3 +1086,22 @@ func TestCreateTasks_ATaskAtTheDepthLimitCannotDelegate(t *testing.T) {
 	}
 	_ = err
 }
+
+func TestPrompt_AResumedDelegatorSeesEveryTaskItCreatedNotOnlyTheLastBatch(t *testing.T) {
+	fn := func(k *Kernel, s TurnSpec) (port.ProviderResult, error) {
+		if s.TaskID == "t0" && s.Turn <= 2 {
+			_, err := k.CreateTasks(s.TaskID, CreateTasksIn{Tasks: []NewTask{nt(fmt.Sprintf("batch%d", s.Turn), "engineer", fmt.Sprintf("o%d", s.Turn))}})
+			return port.ProviderResult{}, err
+		}
+		return done(k, s)
+	}
+	k, r, _ := newTestKernel(t, fn, nil)
+	run(t, k)
+	p := r.prompts("t0")[2]
+	earlier := strings.Index(p, "earlier turns")
+	last := strings.Index(p, "delegated last have finished")
+	b1, b2 := strings.Index(p, ": batch1"), strings.Index(p, ": batch2")
+	if earlier < 0 || last < 0 || !(earlier < b1 && b1 < last && last < b2) {
+		t.Errorf("third prompt must list batch1 as earlier and batch2 as the last batch:\n%s", p)
+	}
+}

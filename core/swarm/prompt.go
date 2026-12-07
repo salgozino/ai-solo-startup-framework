@@ -33,10 +33,29 @@ func (k *Kernel) prompt(t *Task, resume bool) string {
 		}
 	}
 	if resume {
-		b.WriteString("\n## The tasks you delegated have finished (their files are in your directory)\n")
+		// Every task it ever created, not only the last batch: a lead that sees only the
+		// newest results forgets what is already done and staffs it again (seen in a
+		// real run).
+		latest := map[string]bool{}
 		for _, c := range t.WaitOn {
-			b.WriteString(taskLine(k.st.Tasks[c]) + "\n")
+			latest[c] = true
 		}
+		var earlier, now []string
+		for _, id := range k.st.Order {
+			c := k.st.Tasks[id]
+			if c.Parent != t.ID || c.Kind != KindWork {
+				continue
+			}
+			if latest[id] {
+				now = append(now, taskLine(c))
+			} else {
+				earlier = append(earlier, taskLine(c))
+			}
+		}
+		if len(earlier) > 0 {
+			b.WriteString("\n## Tasks you delegated in earlier turns (already settled; do not redo what is done)\n" + strings.Join(earlier, "\n") + "\n")
+		}
+		b.WriteString("\n## The tasks you delegated last have finished (their files are in your directory)\n" + strings.Join(now, "\n") + "\n")
 	}
 	if len(t.Feedback) > 0 {
 		b.WriteString("\n## Feedback you must address\n- " + strings.Join(t.Feedback, "\n- ") + "\n")
