@@ -369,3 +369,53 @@ func mapProvider(run func(report func(pid int))) map[string]port.Provider {
 func turnSpec(taskID string) swarm.TurnSpec {
 	return swarm.TurnSpec{TaskID: taskID, Role: "engineer"}
 }
+
+// A gateway token that lives only in a .env next to swarm.yaml must be picked up: before
+// this, the swarm refused to start unless the variable had been exported by hand.
+func TestSwarmCLI_DotEnvNextToTheConfigSuppliesGatewayCredentials(t *testing.T) {
+	const tokenVar, ownerVar = "SWARM_TEST_TG_TOKEN", "SWARM_TEST_TG_OWNER"
+	for _, v := range []string{tokenVar, ownerVar} {
+		t.Setenv(v, "x")
+		os.Unsetenv(v)
+	}
+	cfgPath := swarmFixture(t, "plan_approval: false\ngateways:\n  telegram:\n    token_env: "+tokenVar+"\n    recipient_env: "+ownerVar+"\n")
+	start := func() (string, error) {
+		out := &syncBuf{}
+		err := startSwarm(context.Background(), runFile{Config: cfgPath, Swarm: "s", Goal: "g"}, filepath.Join(t.TempDir(), "run"), out,
+			swarmOptions{providerFor: withPlay(teamPlay)}) // the real telegram gateway is constructed
+		return out.String(), err
+	}
+	if _, err := start(); err == nil || !strings.Contains(err.Error(), tokenVar) {
+		t.Fatalf("without the variable the swarm must refuse to start, naming it; err = %v", err)
+	}
+	envPath := filepath.Join(filepath.Dir(cfgPath), ".env")
+	if err := os.WriteFile(envPath, []byte(tokenVar+"=111:not-a-real-token\n"+ownerVar+"=42\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The swarm now starts; cut it off at the plan: this test is about credentials.
+	ctx, cancel := context.WithCancel(context.Background())
+	out := &syncBuf{}
+	done := make(chan error, 1)
+	go func() {
+		done <- startSwarm(ctx, runFile{Config: cfgPath, Swarm: "s", Goal: "g"}, filepath.Join(t.TempDir(), "run"), out,
+			swarmOptions{providerFor: withPlay(func(a *scriptedAgent, c context.Context, _, _ string) (port.ProviderResult, error) {
+				cancel()
+				<-c.Done()
+				return port.ProviderResult{}, c.Err()
+			})})
+	}()
+	<-done
+	got := out.String()
+	if !strings.Contains(got, "env: loaded "+tokenVar+", "+ownerVar+" from "+envPath) {
+		t.Errorf("output does not report the loaded names:\n%s", got)
+	}
+	if strings.Contains(got, "not-a-real-token") {
+		t.Errorf("the output leaks a value from .env:\n%s", got)
+	}
+	if !strings.Contains(got, "readable by other users (mode 0644)") {
+		t.Errorf("no warning for a world-readable .env:\n%s", got)
+	}
+	if !strings.Contains(got, "coordinator-1 started") {
+		t.Errorf("the swarm did not start with the credentials from .env:\n%s", got)
+	}
+}

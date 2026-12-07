@@ -7,9 +7,12 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -47,7 +50,36 @@ func main() {
 // runMaterialize parses the company.yaml at path, starts one Supervisor goroutine per
 // agent with injected Provider and Gateway, and serves the monitoring UI on the CEO's mux.
 // It blocks until SIGINT or SIGTERM is received.
+// loadEnvFiles loads .env from the current directory and from the directory of the config
+// file, in that order. The real environment always wins, and the first file to define a
+// variable wins over the second. It reports variable NAMES only, never values.
+func loadEnvFiles(configPath string, out io.Writer) error {
+	seen := map[string]bool{}
+	for _, dir := range []string{".", filepath.Dir(configPath)} {
+		path, err := filepath.Abs(filepath.Join(dir, ".env"))
+		if err != nil || seen[path] {
+			continue
+		}
+		seen[path] = true
+		set, err := config.LoadDotEnv(path)
+		if err != nil {
+			return err
+		}
+		if len(set) == 0 {
+			continue
+		}
+		fmt.Fprintf(out, "env: loaded %s from %s\n", strings.Join(set, ", "), path)
+		if st, err := os.Stat(path); err == nil && st.Mode().Perm()&0o077 != 0 {
+			fmt.Fprintf(out, "env: warning: %s is readable by other users (mode %04o); run `chmod 600` on it\n", path, st.Mode().Perm())
+		}
+	}
+	return nil
+}
+
 func runMaterialize(yamlPath string) error {
+	if err := loadEnvFiles(yamlPath, os.Stderr); err != nil {
+		return err
+	}
 	cfg, err := config.Load(yamlPath)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)

@@ -305,6 +305,9 @@ func resolveRunDir(dir string) (string, error) {
 // startSwarm builds (or recovers) the swarm in dir and runs it in the foreground until it
 // finishes or is interrupted. It serves the control API while it runs.
 func startSwarm(ctx context.Context, rf runFile, dir string, stdout io.Writer, opts swarmOptions) error {
+	if err := loadEnvFiles(rf.Config, stdout); err != nil {
+		return err
+	}
 	cfg, err := config.LoadSwarm(rf.Config)
 	if err != nil {
 		return err
