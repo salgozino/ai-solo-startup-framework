@@ -175,7 +175,7 @@ func (k *Kernel) maxTurns(t *Task) int {
 }
 
 func (k *Kernel) elapsed() time.Duration {
-	if k.st.Gate != "" {
+	if k.st.runningTurns == 0 {
 		return k.st.Active
 	}
 	return k.st.Active + time.Since(k.st.LastTS)

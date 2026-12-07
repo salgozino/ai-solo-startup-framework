@@ -1289,3 +1289,28 @@ func TestWall_WrapUpClosesASwarmPausedOnTheClock(t *testing.T) {
 		t.Errorf("the root was not told what was canceled")
 	}
 }
+
+// Waiting for the human's verdict on a risky action is not the swarm's time: a wall clock
+// of 150ms must survive a 400ms wait, and the swarm must not report that wait as work.
+func TestWall_TimeParkedOnARiskyActionDoesNotCount(t *testing.T) {
+	gw := &fake.Gateway{}
+	k, _, log := newTestKernel(t, notifier("telegram_send"), func(c *Config) {
+		withPolicy(gw, "risky")(c)
+		c.Limits.Wall = 150 * time.Millisecond
+	})
+	go func() {
+		waitFor(t, func() bool { return task(k.Snapshot(), "t0").Status == StApproval })
+		time.Sleep(400 * time.Millisecond)
+		if err := k.Verdict(context.Background(), "t0", true); err != nil {
+			t.Error(err)
+		}
+	}()
+	snap := run(t, k)
+	if task(snap, "t0").Status != StDone || count(log, EvSwarmPaused) != 0 {
+		t.Fatalf("status=%s pauses=%d; the wait for the verdict was charged to the clock", task(snap, "t0").Status, count(log, EvSwarmPaused))
+	}
+	evs, _ := log.Read(0)
+	if wall := evs[len(evs)-1].Data.WallS; wall > 0.2 {
+		t.Errorf("reported active time = %.3fs, want well under the 0.4s spent waiting", wall)
+	}
+}

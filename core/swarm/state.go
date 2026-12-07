@@ -107,11 +107,13 @@ type State struct {
 	OutTokens    int64
 	Seq          int64
 	LastTS       time.Time
-	// Active is the wall-clock time the swarm spent with no gate closed. Time spent
-	// waiting for the human, or with the process down, does not count against limits.wall.
-	Active    time.Duration
-	nextTask  int
-	instances map[string]int
+	// Active is the wall-clock time during which at least one turn was running. Time
+	// spent waiting for the human (a closed gate, or a task parked on a risky action) or
+	// with the process down does not count against limits.wall.
+	Active       time.Duration
+	runningTurns int
+	nextTask     int
+	instances    map[string]int
 }
 
 func newState() *State {
@@ -134,10 +136,18 @@ func (s *State) allTerminal(ids []string) bool {
 // effects: replay calls it for every line of the log.
 func (s *State) apply(e Event) {
 	s.Seq = e.Seq
-	if !s.LastTS.IsZero() && s.Gate == "" && e.Type != evSwarmRecovered && e.TS.After(s.LastTS) {
+	if s.runningTurns > 0 && e.Type != evSwarmRecovered && e.TS.After(s.LastTS) {
 		s.Active += e.TS.Sub(s.LastTS)
 	}
 	s.LastTS = e.TS
+	switch e.Type {
+	case EvTurnStarted:
+		s.runningTurns++
+	case EvTurnEnded:
+		s.runningTurns = max(s.runningTurns-1, 0)
+	case evSwarmRecovered:
+		s.runningTurns = 0 // whatever was running died with the process
+	}
 	d := e.Data
 	t := s.Tasks[e.Task]
 	switch e.Type {
