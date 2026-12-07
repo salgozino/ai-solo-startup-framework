@@ -213,6 +213,7 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 			prov = claudecode.New("claude", claudecode.Options{
 				MCPRegistry: &claudeRegistryMinter{reg: mcpSrv.Registry()}, MCPServerAddr: mcpSrv.Addr(), Tenant: cfg.Tenant,
 				AgentName: role.Name, PolicyActionKinds: kinds, MCPHealthCheck: mcpSrv.Err,
+				BuiltinTools: claudeBuiltins(role),
 			}, tier.Model, promptPath)
 		case "opencode":
 			prov = opencode.New("opencode", opencode.Options{
@@ -278,6 +279,18 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 	board.k = k
 	board.mu.Unlock()
 	return &swarmRuntime{kernel: k, mcp: mcpSrv, log: evLog, fwLog: fwLog, resultDir: resultDir}, nil
+}
+
+// claudeBuiltins are the claude built-in tools a role is granted: delegators only read,
+// reviewers read and run, workers also write.
+func claudeBuiltins(role *swarm.Role) []string {
+	switch {
+	case role.CanDelegate:
+		return []string{"Read", "Glob", "Grep"}
+	case role.Reviewer:
+		return []string{"Read", "Glob", "Grep", "Bash"}
+	}
+	return []string{"Read", "Glob", "Grep", "Bash", "Write", "Edit"}
 }
 
 func sortedLibrary(lib map[string]*swarm.Role) []*swarm.Role {

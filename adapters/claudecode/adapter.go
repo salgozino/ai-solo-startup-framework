@@ -107,6 +107,10 @@ type Options struct {
 	AgentName string
 	// PolicyActionKinds is returned by Capabilities().ActionKinds.
 	PolicyActionKinds []string
+	// BuiltinTools are the claude built-in tools granted to the agent (e.g. "Read",
+	// "Write", "Edit", "Bash"). Empty grants none: the agent can then only call the
+	// framework's MCP tools.
+	BuiltinTools []string
 	// ContextBudget is returned by Capabilities().ContextBudget.
 	ContextBudget int
 	TokenLifetime time.Duration // overrides defaultMintTimeout when non-zero (test-only knob)
@@ -131,6 +135,7 @@ type Adapter struct {
 	tenant            string
 	agentName         string
 	policyActionKinds []string
+	builtinTools      []string
 	contextBudget     int
 	tokenLifetime     time.Duration
 	mcpHealthCheck    func() error
@@ -162,6 +167,7 @@ func New(claudeBin string, opts Options, model string, systemPromptPath string) 
 		tenant:            opts.Tenant,
 		agentName:         opts.AgentName,
 		policyActionKinds: opts.PolicyActionKinds,
+		builtinTools:      opts.BuiltinTools,
 		contextBudget:     opts.ContextBudget,
 		tokenLifetime:     lifetime,
 		mcpHealthCheck:    opts.MCPHealthCheck,
@@ -239,6 +245,7 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 
 	var handle Drainer
 	var mcpConfigPath string
+	allowed := append([]string(nil), a.builtinTools...)
 	if a.mcpRegistry != nil {
 		// Consult the MCP server's health before ever spawning the subprocess. Checking
 		// after the fact (post-Drain) would still return a nil error with empty
@@ -293,12 +300,17 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 		// that specific hazard is gone — but the placement is kept, because any future
 		// trailing positional argument would reintroduce it, and because a variadic flag
 		// that runs to the end of argv is a fragile shape regardless.
-		if len(a.policyActionKinds) > 0 {
-			args = append(args, "--allowedTools")
-			for _, kind := range a.policyActionKinds {
-				args = append(args, mcpToolName(kind))
-			}
+		for _, kind := range a.policyActionKinds {
+			allowed = append(allowed, mcpToolName(kind))
 		}
+	}
+	// Built-in tools need the same explicit grant in -p mode: without it the CLI refuses
+	// Write, Edit and Bash ("permission denied") and the agent can only talk. Verified on
+	// 2.1.330 by a swarm run whose writers reported exactly that. The grant is a flat
+	// list, appended here so the unconditional flag below still terminates it.
+	if len(allowed) > 0 {
+		args = append(args, "--allowedTools")
+		args = append(args, allowed...)
 	}
 	// --output-format stream-json --verbose is always requested: claude's structured stream
 	// is parsed solely to extract text (never tool_use events — the spec forbids that; see

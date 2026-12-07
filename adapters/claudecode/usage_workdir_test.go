@@ -46,3 +46,21 @@ func TestParseUsage_ReadsResultLine(t *testing.T) {
 		t.Fatalf("usage of non-stream = %+v, want zero", got)
 	}
 }
+
+func TestRunTask_BuiltinToolsAreGrantedAndTheListIsTerminated(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "echo-cli")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res, err := New(bin, Options{BuiltinTools: []string{"Read", "Bash"}}, "", "").RunTask(context.Background(), "t1", "hi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Output, "--allowedTools Read Bash --output-format stream-json") {
+		t.Errorf("argv = %q", res.Output)
+	}
+	res, _ = New(bin, Options{}, "", "").RunTask(context.Background(), "t1", "hi")
+	if strings.Contains(res.Output, "--allowedTools") {
+		t.Errorf("no grant was configured, argv = %q", res.Output)
+	}
+}
