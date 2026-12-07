@@ -135,6 +135,9 @@ type Options struct {
 	AgentName string
 	// PolicyActionKinds is returned by Capabilities().ActionKinds.
 	PolicyActionKinds []string
+	// BuiltinTools are the pi built-in tools the agent gets, as the first entries of the
+	// --tools allowlist. Empty means all four: read, bash, edit, write.
+	BuiltinTools []string
 	// ContextBudget is returned by Capabilities().ContextBudget.
 	ContextBudget int
 	TokenLifetime time.Duration // overrides defaultMintTimeout when non-zero (test-only knob)
@@ -165,6 +168,7 @@ type Adapter struct {
 	tenant            string
 	mcpAgentName      string
 	policyActionKinds []string
+	builtinTools      []string
 	contextBudget     int
 	tokenLifetime     time.Duration
 	mcpHealthCheck    func() error
@@ -214,6 +218,7 @@ func New(piBin string, opts Options, model string, systemPromptPath string, exte
 		tenant:            opts.Tenant,
 		mcpAgentName:      opts.AgentName,
 		policyActionKinds: opts.PolicyActionKinds,
+		builtinTools:      opts.BuiltinTools,
 		contextBudget:     opts.ContextBudget,
 		tokenLifetime:     lifetime,
 		mcpHealthCheck:    opts.MCPHealthCheck,
@@ -394,6 +399,9 @@ func (a *Adapter) requireProbed() error {
 // Tools a server adds after the probe are therefore not callable.
 func (a *Adapter) toolsAllowlist(withFramework bool) string {
 	parts := []string{"read,bash,edit,write"}
+	if len(a.builtinTools) > 0 {
+		parts = []string{strings.Join(a.builtinTools, ",")}
+	}
 	if withFramework {
 		parts = append(parts, frameworkTools(a.policyActionKinds)...)
 	}

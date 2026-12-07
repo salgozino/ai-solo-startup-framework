@@ -49,3 +49,13 @@ func TestParseStream_SumsUsageOfAssistantMessages(t *testing.T) {
 		t.Fatalf("usage = %+v, want %+v", res.usage, want)
 	}
 }
+
+func TestToolsAllowlist_BuiltinToolsCanBeNarrowed(t *testing.T) {
+	if got := New("pi", Options{}, "", "", nil).toolsAllowlist(false); got != "read,bash,edit,write" {
+		t.Errorf("default allowlist = %q", got)
+	}
+	a := New("pi", Options{BuiltinTools: []string{"read"}, PolicyActionKinds: []string{"create_tasks"}}, "", "", nil)
+	if got := a.toolsAllowlist(true); got != "read,mcp__framework__create_tasks,mcp__framework__finish_task" {
+		t.Errorf("narrowed allowlist = %q", got)
+	}
+}

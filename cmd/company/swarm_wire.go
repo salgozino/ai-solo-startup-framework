@@ -208,6 +208,7 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 			prov = pi.New("pi", pi.Options{
 				MCPRegistry: &piRegistryMinter{reg: mcpSrv.Registry()}, MCPServerAddr: mcpSrv.Addr(), Tenant: cfg.Tenant,
 				AgentName: role.Name, PolicyActionKinds: kinds, MCPHealthCheck: mcpSrv.Err, MCPServers: servers,
+				BuiltinTools: piBuiltins(role),
 			}, tier.Model, promptPath, tier.Extensions)
 		case "claude-code":
 			prov = claudecode.New("claude", claudecode.Options{
@@ -291,6 +292,17 @@ func claudeBuiltins(role *swarm.Role) []string {
 		return []string{"Read", "Glob", "Grep", "Bash"}
 	}
 	return []string{"Read", "Glob", "Grep", "Bash", "Write", "Edit"}
+}
+
+// piBuiltins mirrors claudeBuiltins for pi's four built-in tools.
+func piBuiltins(role *swarm.Role) []string {
+	switch {
+	case role.CanDelegate:
+		return []string{"read"}
+	case role.Reviewer:
+		return []string{"read", "bash"}
+	}
+	return nil // all four
 }
 
 func sortedLibrary(lib map[string]*swarm.Role) []*swarm.Role {

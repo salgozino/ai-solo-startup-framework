@@ -43,10 +43,10 @@ type ProviderResult struct {
 
 // Usage is the token and cost accounting of one RunTask call, as reported by the CLI.
 type Usage struct {
-	InputTokens     int64
-	OutputTokens    int64
-	CacheReadTokens int64
-	CostUSD         float64
+	InputTokens     int64   `json:"input_tokens"`
+	OutputTokens    int64   `json:"output_tokens"`
+	CacheReadTokens int64   `json:"cache_read_tokens"`
+	CostUSD         float64 `json:"cost_usd"`
 }
 
 type workDirKey struct{}
