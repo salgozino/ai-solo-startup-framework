@@ -395,9 +395,7 @@ func startSwarm(ctx context.Context, rf runFile, dir string, stdout io.Writer, o
 		return fmt.Errorf("swarm: control api: %w", err)
 	}
 	cf.Addr = ln.Addr().String()
-	api := &http.Server{Handler: swarmapi.Handler(rt.kernel, cf.Token), ReadHeaderTimeout: 10 * time.Second}
-	go api.Serve(ln) //nolint:errcheck // ends with Close below
-	defer api.Close()
+	defer serveControl(ln, swarmapi.Handler(rt.kernel, cf.Token))()
 	controlPath := filepath.Join(dir, "control.json")
 	if err := writeJSONFile(controlPath, cf); err != nil {
 		return err
@@ -418,6 +416,23 @@ func startSwarm(ctx context.Context, rf runFile, dir string, stdout io.Writer, o
 		return fmt.Errorf("the swarm ended %s", root.Status)
 	}
 	return nil
+}
+
+// serveControl serves the control API on ln and returns the function that stops it. Stop
+// is graceful: it refuses new requests but lets the ones already accepted finish (up to
+// five seconds). The request that ends a swarm — a verdict, a kill of the root — is still
+// being answered when the run tears down; closing the server outright cut it, and the CLI
+// then reported "not reachable ... EOF" for a command that had worked.
+func serveControl(ln net.Listener, h http.Handler) (stop func()) {
+	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	go srv.Serve(ln) //nolint:errcheck // ends with the stop function
+	return func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(ctx); err != nil {
+			srv.Close()
+		}
+	}
 }
 
 // eventPrinter renders the event log for a terminal, one line per event that matters to

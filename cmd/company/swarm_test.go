@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -420,5 +423,73 @@ func TestSwarmCLI_DotEnvNextToTheConfigSuppliesGatewayCredentials(t *testing.T) 
 	}
 	if !strings.Contains(got, "coordinator-1 started") {
 		t.Errorf("the swarm did not start with the credentials from .env:\n%s", got)
+	}
+}
+
+// A command that makes the swarm finish (here: the verdict on the root's last action) must
+// still get its answer. The run used to close the control API the moment the kernel
+// returned, racing the response of the very request that had ended it: the CLI printed
+// "not reachable ... EOF" for a command that had worked. Seen in CI.
+func TestSwarmCLI_ACommandThatEndsTheSwarmStillGetsItsAnswer(t *testing.T) {
+	cfgPath := swarmFixture(t, "plan_approval: false\n")
+	// the root asks for its risky action on the first turn and closes: nothing else runs
+	play := func(a *scriptedAgent, _ context.Context, taskID, _ string) (port.ProviderResult, error) {
+		_, err := a.kernel().CompleteTask(taskID, swarm.CompleteTaskIn{Summary: "done"})
+		return port.ProviderResult{ActionIntents: []port.ActionIntent{{Kind: "telegram_send", Payload: map[string]any{"body": "hi"}}}}, err
+	}
+	for i := 0; i < 40; i++ {
+		dir := filepath.Join(t.TempDir(), "run")
+		out := &syncBuf{}
+		done := make(chan error, 1)
+		go func() {
+			done <- startSwarm(context.Background(), runFile{Config: cfgPath, Swarm: "s", Goal: "g"}, dir, out,
+				swarmOptions{providerFor: withPlay(play), gatewayOverride: &fake.Gateway{}})
+		}()
+		eventually(t, "the approval request", func() bool { return strings.Contains(out.String(), "APPROVAL NEEDED") })
+		if got, err := cli(t, dir, "verdict", "t0", "approve"); err != nil || !strings.Contains(got, "verdict recorded") {
+			t.Fatalf("iteration %d: verdict = %q, %v", i, got, err)
+		}
+		if err := <-done; err != nil {
+			t.Fatalf("iteration %d: %v", i, err)
+		}
+	}
+}
+
+// The control API must answer the requests it already accepted before it stops. The
+// command that ends a swarm (a verdict, a kill of the root) is still being answered when
+// the run tears down; cutting it made the CLI report a failure for a command that worked.
+func TestServeControl_StopLetsARequestInFlightFinish(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inHandler := make(chan struct{})
+	stop := serveControl(ln, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(inHandler)
+		time.Sleep(300 * time.Millisecond) // still working when stop is called
+		w.Write([]byte("answered"))
+	}))
+	type result struct {
+		body string
+		err  error
+	}
+	got := make(chan result, 1)
+	go func() {
+		resp, err := http.Get("http://" + ln.Addr().String() + "/")
+		if err != nil {
+			got <- result{err: err}
+			return
+		}
+		defer resp.Body.Close()
+		b, err := io.ReadAll(resp.Body)
+		got <- result{string(b), err}
+	}()
+	<-inHandler
+	stop()
+	if r := <-got; r.err != nil || r.body != "answered" {
+		t.Fatalf("the request in flight was cut: body=%q err=%v", r.body, r.err)
+	}
+	if _, err := http.Get("http://" + ln.Addr().String() + "/"); err == nil {
+		t.Errorf("the API still accepts requests after stop")
 	}
 }
