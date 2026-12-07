@@ -41,7 +41,7 @@ func TestParseStream_SumsUsageOfAssistantMessages(t *testing.T) {
 {"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"b"}],"usage":{"input":5,"output":3,"cacheRead":50,"cost":{"total":0.02}}}}
 `
 	var seen []port.Usage
-	res, err := parseStream(strings.NewReader(stream), 1<<20, func(u port.Usage) { seen = append(seen, u) })
+	res, err := parseStream(strings.NewReader(stream), 1<<20, func(u port.Usage) { seen = append(seen, u) }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
