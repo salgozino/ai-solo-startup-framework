@@ -1220,3 +1220,72 @@ func TestUsage_SurvivesAProcessThatDiesMidTurn(t *testing.T) {
 		t.Fatalf("usd after recovery = %v (task %v), want the dead turn's 0.05 plus the rerun's 0.01", snap.USD, task(snap, "t1").USD)
 	}
 }
+
+// slowTeam: the root plans three engineer tasks; every engineer turn takes 60ms.
+func slowTeam(k *Kernel, s TurnSpec) (port.ProviderResult, error) {
+	if s.Role == "engineer" {
+		time.Sleep(60 * time.Millisecond)
+	}
+	return planner(map[string][]NewTask{"Goal": {nt("a", "engineer", "x"), nt("b", "engineer", "y"), nt("c", "engineer", "z")}})(k, s)
+}
+
+func wallConfig(c *Config) { c.Limits.Wall, c.Limits.Concurrency = 90*time.Millisecond, 1 }
+
+func pausedEvent(log *MemLog) Event {
+	evs, _ := log.Read(0)
+	for _, e := range evs {
+		if e.Type == EvSwarmPaused {
+			return e
+		}
+	}
+	return Event{}
+}
+
+func TestWall_PausesNewWorkAndExtendingTheClockResumes(t *testing.T) {
+	k, _, log := newTestKernel(t, slowTeam, wallConfig)
+	go func() {
+		waitFor(t, func() bool { return k.Snapshot().Gate == GateBudget })
+		snap := k.Snapshot()
+		if e := pausedEvent(log); e.Data.Kind != LimitWall || !strings.Contains(e.Data.Reason, "wall-clock limit for new work reached (90ms)") {
+			t.Errorf("paused event = %+v", e.Data)
+		}
+		if snap.Finished || task(snap, "t0").Status != StWaiting {
+			t.Errorf("a wall pause must not fail or finish the swarm")
+		}
+		// The time spent waiting for the human does not count: after a pause far longer
+		// than the limit, a small extension is still enough to finish.
+		time.Sleep(300 * time.Millisecond)
+		if err := k.ExtendBudget(0, 0, 150*time.Millisecond); err != nil {
+			t.Error(err)
+		}
+	}()
+	snap := run(t, k)
+	if task(snap, "t0").Status != StDone || snap.Limits.Wall != 240*time.Millisecond {
+		t.Fatalf("status=%s wall=%s\n%s", task(snap, "t0").Status, snap.Limits.Wall, dump(k))
+	}
+	for _, title := range []string{"a", "b", "c"} {
+		if byTitle(snap, title).Status != StDone {
+			t.Errorf("%s did not finish after the extension:\n%s", title, dump(k))
+		}
+	}
+}
+
+func TestWall_WrapUpClosesASwarmPausedOnTheClock(t *testing.T) {
+	k, r, log := newTestKernel(t, slowTeam, wallConfig)
+	go func() {
+		waitFor(t, func() bool { return k.Snapshot().Gate == GateBudget })
+		if err := k.WrapUp(); err != nil {
+			t.Error(err)
+		}
+	}()
+	snap := run(t, k)
+	if task(snap, "t0").Status != StDone {
+		t.Fatalf("the swarm could not close after wrap-up on a wall pause:\n%s", dump(k))
+	}
+	if n := count(log, EvSwarmPaused); n != 1 {
+		t.Errorf("swarm.paused events = %d, want 1: wrap-up must not run into the clock again", n)
+	}
+	if !strings.Contains(r.prompts("t0")[1], "canceled by the operator to wrap up") {
+		t.Errorf("the root was not told what was canceled")
+	}
+}

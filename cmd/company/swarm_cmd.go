@@ -436,7 +436,11 @@ func (p *eventPrinter) print(e swarm.Event) {
 	case swarm.EvSwarmPaused:
 		line = fmt.Sprintf("PAUSED (%s): %s", d.Gate, d.Reason)
 		if d.Gate == swarm.GateBudget {
-			line += " — `company swarm budget --usd N` to continue, or `company swarm wrapup` to close with what exists"
+			more := "--usd N"
+			if d.Kind == swarm.LimitWall {
+				more = "--wall 30m"
+			}
+			line += " — `company swarm budget " + more + "` to continue, or `company swarm wrapup` to close with what exists"
 		}
 	case swarm.EvSwarmResumed:
 		line = "resumed"

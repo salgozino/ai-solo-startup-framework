@@ -181,12 +181,15 @@ func (k *Kernel) elapsed() time.Duration {
 	return k.st.Active + time.Since(k.st.LastTS)
 }
 
-// budgetBlocks returns why a turn may not start for budget reasons, or "". A turn that
-// resumes delegated work may spend the reserve; new work may not.
+// budgetBlocks returns why a turn may not start for budget reasons, or "". Both limits
+// stop NEW work first and leave room to close: a turn that resumes delegated work may
+// spend the cost reserve, and is not held by the wall clock at all. Without that, a swarm
+// paused on the clock could never be wrapped up (found by a real run): closing is bounded
+// anyway, by turn_timeout and by the number of tasks waiting.
 func (k *Kernel) budgetBlocks(resume bool) string {
 	lim := k.st.Limits
-	if lim.Wall > 0 && k.elapsed() >= lim.Wall {
-		return fmt.Sprintf("wall-clock limit reached (%s)", lim.Wall)
+	if !resume && lim.Wall > 0 && k.elapsed() >= lim.Wall {
+		return fmt.Sprintf("%s (%s)", wallReason, lim.Wall)
 	}
 	if lim.MaxUSD > 0 {
 		limit := lim.MaxUSD
@@ -300,13 +303,25 @@ func (k *Kernel) schedule(ctx context.Context) {
 		return
 	}
 	if blocked != "" {
-		k.emit(EvSwarmPaused, nil, Data{Gate: GateBudget, Reason: blocked})
+		kind := LimitCost
+		if strings.HasPrefix(blocked, wallReason) {
+			kind = LimitWall
+		}
+		k.emit(EvSwarmPaused, nil, Data{Gate: GateBudget, Kind: kind, Reason: blocked})
 		return
 	}
 	// Nothing runs, nothing can start, nobody is being waited for: a kernel bug or a
 	// dependency cycle. Fail loudly instead of idling forever.
 	k.emit(EvTaskFailed, k.st.Root(), Data{Reason: "swarm stalled: no task can run"})
 }
+
+// Which limit closed the budget gate (Data.Kind of swarm.paused).
+const (
+	LimitCost = "cost"
+	LimitWall = "wall"
+)
+
+const wallReason = "wall-clock limit for new work reached"
 
 // tryStart starts t's next turn when the gate, the pool and the budget allow it. It
 // returns the budget reason that blocked it (or the reason passed in).
