@@ -302,7 +302,35 @@ scripted providers with real git worktrees (`cmd/company/swarm_test.go`).
 
 ### Still not validated
 
+### To review next session: a swarm cannot work on an existing repository
+
+Raised by the user after their first own run (2026-12-07, run `20261207-141253`): "lo de la
+limitacion me preocupa un poco, anotalo para que lo revisemos en otra sesion".
+
+- **What happens.** `adapters/gitworkspace` always creates a new, empty repository under
+  `<run>/workspace/repo`, and every task works in a worktree of it. Nothing of the project the
+  user launched from is there.
+- **How it showed.** The goal asked for a dashboard of "the CLI where we are standing". The
+  coordinator's first plan told the engineer to run `./company swarm --help` "from the repo root":
+  that binary does not exist in the task's worktree. It was worked around by rejecting the plan
+  with absolute paths to the binary and the run directory; the second plan used them and the run
+  finished done.
+- **Why it matters.** Goals of the kind "change this codebase" or "add a feature to this app" —
+  the first kind the user named — cannot be done. Agents can still reach the real project by
+  absolute path, outside the workspace, where path ownership and isolation do not apply.
+- **To decide.** How a run gets its starting point (e.g. `--repo <path>` or a `workspace.seed`
+  setting: clone or add a worktree of an existing repository at a given ref), where the result
+  goes (a branch in the source repository, a PR, or the run directory as today), and whether
+  agents may read outside the workspace at all.
+- **Not started.** No design and no code yet.
+
 Left for the user's own test run (config ready at `.swarm/opus-sol.yaml`, not in git):
+
+- **Done 2026-12-07** (run `20261207-141253`): a real goal with the Opus coordinator and
+  `gpt-6.2-sol` workers finished done (5 agents, $0.66), with plan reject/re-plan from the CLI and
+  three Telegram notifications on the rotated token. The deliverable was re-run by hand and its
+  numbers match the event log. The items below are kept as they were written before that run.
+
 
 - **A real goal on stronger models.** Opus coordinator + `gpt-6.2-sol` workers ran only a two-file
   smoke test.
@@ -338,6 +366,7 @@ Known limits, measured, not hypotheses:
 - T9 [P3,P6] `examples/swarm` library, Engram wiring — inline — commit: "feat(examples): a starter swarm" (done)
 - T10 Fixes from the real runs (defects 1–8) — inline — commits d8ee89f and the six `fix(...)`/`feat(pi)` commits after it (done)
 - T10b Framework notifications (`notify.on`), `.env` loading, exact cost, wall clock, orphan reaping, Telegram token scrub — inline — commits 8b1d3eb..d0f42c1 (done)
+- T10d Seed a swarm from an existing repository — pending, to review with the user first (see "To review next session")
 - T11 [P7] Dashboard — pending, to be designed with the user
 - T12 [P8] Federation — pending
 - T13 [P9] Retire the per-agent company path; port `examples/software-factory` to a swarm template — pending
