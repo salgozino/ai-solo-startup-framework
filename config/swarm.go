@@ -1,0 +1,227 @@
+package config
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// SwarmConfig is swarm.yaml: the global configuration of a swarm. The agents themselves
+// are not here: they live in the library directory, one Markdown file per role, and the
+// goal is passed at run time.
+type SwarmConfig struct {
+	Tenant string
+	// Library is the absolute path of the role library directory.
+	Library string
+	// RootRole is the library role that coordinates the swarm.
+	RootRole string
+	// Tiers maps a role's tier to the provider and model that run it.
+	Tiers  map[string]SwarmTier
+	Limits SwarmLimits
+	// PlanApproval makes the swarm wait for the human after the coordinator's first plan.
+	PlanApproval bool
+	// Workspace is "git" (a worktree per task) or "shared" (one directory for all).
+	Workspace string
+	// Engram gives every pi agent the swarm's shared memory.
+	Engram     bool
+	Gateways   GatewayConfig
+	RiskPolicy map[string]Policy
+}
+
+// SwarmTier is the provider and model behind a role tier.
+type SwarmTier struct {
+	Provider   string   `yaml:"provider"`
+	Model      string   `yaml:"model"`
+	Extensions []string `yaml:"extensions"` // pi only; abs paths or builtin:<name> after load
+}
+
+// SwarmLimits are the hard budgets of a swarm.
+type SwarmLimits struct {
+	Concurrency     int
+	MaxTasks        int
+	MaxDepth        int
+	MaxTurnsPerTask int
+	MaxUSD          float64
+	Reserve         float64
+	Wall            time.Duration
+	TurnTimeout     time.Duration
+}
+
+// Swarm defaults, used for every limit swarm.yaml leaves out.
+const (
+	DefaultSwarmRootRole = "coordinator"
+	WorkspaceGit         = "git"
+	WorkspaceShared      = "shared"
+)
+
+func defaultSwarmLimits() SwarmLimits {
+	return SwarmLimits{Concurrency: 4, MaxTasks: 40, MaxDepth: 3, MaxTurnsPerTask: 6,
+		MaxUSD: 5, Reserve: 0.1, Wall: 2 * time.Hour, TurnTimeout: 15 * time.Minute}
+}
+
+// LoadSwarm reads and validates swarm.yaml. Unknown keys are rejected and secrets must be
+// env-var references, exactly like company.yaml.
+func LoadSwarm(path string) (*SwarmConfig, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("config: read %q: %w", path, err)
+	}
+	var raw struct {
+		Tenant   string               `yaml:"tenant"`
+		Library  string               `yaml:"library"`
+		RootRole string               `yaml:"root_role"`
+		Tiers    map[string]SwarmTier `yaml:"tiers"`
+		Limits   struct {
+			Concurrency     *int     `yaml:"concurrency"`
+			MaxTasks        *int     `yaml:"max_tasks"`
+			MaxDepth        *int     `yaml:"max_depth"`
+			MaxTurnsPerTask *int     `yaml:"max_turns_per_task"`
+			MaxUSD          *float64 `yaml:"max_usd"`
+			Reserve         *float64 `yaml:"reserve"`
+			Wall            string   `yaml:"wall"`
+			TurnTimeout     string   `yaml:"turn_timeout"`
+		} `yaml:"limits"`
+		PlanApproval *bool  `yaml:"plan_approval"`
+		Workspace    string `yaml:"workspace"`
+		Memory       struct {
+			Engram bool `yaml:"engram"`
+		} `yaml:"memory"`
+		Gateways   GatewayConfig     `yaml:"gateways"`
+		RiskPolicy map[string]Policy `yaml:"risk_policy"`
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&raw); err != nil {
+		return nil, fmt.Errorf("config: decode %q: %w", path, err)
+	}
+	fail := func(format string, a ...any) (*SwarmConfig, error) {
+		return nil, fmt.Errorf("config: %q: %s", path, fmt.Sprintf(format, a...))
+	}
+	basedir := filepath.Dir(path)
+	cfg := &SwarmConfig{Tenant: raw.Tenant, RootRole: raw.RootRole, Tiers: raw.Tiers, Limits: defaultSwarmLimits(),
+		PlanApproval: true, Workspace: raw.Workspace, Engram: raw.Memory.Engram, Gateways: raw.Gateways, RiskPolicy: raw.RiskPolicy}
+	if cfg.Tenant == "" {
+		return fail("tenant must not be empty")
+	}
+	if raw.Library == "" {
+		return fail("library is required: the directory holding one <role>.md per agent role")
+	}
+	lib := raw.Library
+	if !filepath.IsAbs(lib) {
+		lib = filepath.Join(basedir, lib)
+	}
+	if cfg.Library, err = filepath.Abs(lib); err != nil {
+		return fail("library: %v", err)
+	}
+	if st, err := os.Stat(cfg.Library); err != nil || !st.IsDir() {
+		return fail("library: %s is not a directory", cfg.Library)
+	}
+	if cfg.RootRole == "" {
+		cfg.RootRole = DefaultSwarmRootRole
+	}
+	if len(cfg.Tiers) == 0 {
+		return fail("tiers is required: at least one tier with a provider and a model")
+	}
+	for name, tier := range cfg.Tiers {
+		if tier.Provider == "" {
+			tier.Provider = DefaultProvider
+		}
+		switch tier.Provider {
+		case "pi", "claude-code", "opencode":
+		default:
+			return fail("tiers.%s: unknown provider %q (pi, claude-code, opencode)", name, tier.Provider)
+		}
+		var rawExt any
+		if tier.Extensions != nil {
+			items := make([]any, len(tier.Extensions))
+			for i, e := range tier.Extensions {
+				items[i] = e
+			}
+			rawExt = items
+		}
+		ext, err := resolveExtensions(rawExt, tier.Provider, basedir)
+		if err != nil {
+			return fail("tiers.%s: %v", name, err)
+		}
+		tier.Extensions = ext
+		cfg.Tiers[name] = tier
+	}
+
+	l := &cfg.Limits
+	for _, f := range []struct {
+		name string
+		src  *int
+		dst  *int
+		min  int
+	}{
+		{"concurrency", raw.Limits.Concurrency, &l.Concurrency, 1},
+		{"max_tasks", raw.Limits.MaxTasks, &l.MaxTasks, 1},
+		{"max_depth", raw.Limits.MaxDepth, &l.MaxDepth, 0},
+		{"max_turns_per_task", raw.Limits.MaxTurnsPerTask, &l.MaxTurnsPerTask, 1},
+	} {
+		if f.src == nil {
+			continue
+		}
+		if *f.src < f.min {
+			return fail("limits.%s must be at least %d", f.name, f.min)
+		}
+		*f.dst = *f.src
+	}
+	if v := raw.Limits.MaxUSD; v != nil {
+		if *v < 0 {
+			return fail("limits.max_usd must not be negative (0 means no cost ceiling)")
+		}
+		l.MaxUSD = *v
+	}
+	if v := raw.Limits.Reserve; v != nil {
+		if *v < 0 || *v >= 1 {
+			return fail("limits.reserve must be a fraction in [0, 1)")
+		}
+		l.Reserve = *v
+	}
+	for _, f := range []struct {
+		name string
+		src  string
+		dst  *time.Duration
+	}{{"wall", raw.Limits.Wall, &l.Wall}, {"turn_timeout", raw.Limits.TurnTimeout, &l.TurnTimeout}} {
+		if f.src == "" {
+			continue
+		}
+		d, err := time.ParseDuration(f.src)
+		if err != nil || d < 0 {
+			return fail("limits.%s: %q is not a duration such as 90m or 2h", f.name, f.src)
+		}
+		*f.dst = d
+	}
+
+	if raw.PlanApproval != nil {
+		cfg.PlanApproval = *raw.PlanApproval
+	}
+	switch cfg.Workspace {
+	case "":
+		cfg.Workspace = WorkspaceGit
+	case WorkspaceGit, WorkspaceShared:
+	default:
+		return fail("workspace must be %q or %q", WorkspaceGit, WorkspaceShared)
+	}
+	if tg := cfg.Gateways.Telegram; tg != nil {
+		if err := requireEnvRef("gateways.telegram.token_env", tg.TokenEnv); err != nil {
+			return fail("%v", err)
+		}
+		if tg.RecipientEnv != "" {
+			if err := requireEnvRef("gateways.telegram.recipient_env", tg.RecipientEnv); err != nil {
+				return fail("%v", err)
+			}
+		}
+	}
+	for kind, p := range cfg.RiskPolicy {
+		if p.Risk != "risky" && p.Risk != "safe" {
+			return fail("risk_policy.%s.risk must be \"risky\" or \"safe\", got %q", kind, p.Risk)
+		}
+	}
+	return cfg, nil
+}
