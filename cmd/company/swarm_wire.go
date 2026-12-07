@@ -96,9 +96,9 @@ func (r *roleRunner) RunTurn(ctx context.Context, spec swarm.TurnSpec) (port.Pro
 // sharedWorkspace is workspace: shared — every task works in the same directory.
 type sharedWorkspace struct{ dir string }
 
-func (w sharedWorkspace) Prepare(swarm.TaskView) (string, error) { return w.dir, nil }
-func (w sharedWorkspace) Checkpoint(swarm.TaskView) error        { return nil }
-func (w sharedWorkspace) Integrate(swarm.TaskView) error         { return nil }
+func (w sharedWorkspace) Prepare(swarm.TaskView) (string, error)      { return w.dir, nil }
+func (w sharedWorkspace) Checkpoint(swarm.TaskView) ([]string, error) { return nil, nil }
+func (w sharedWorkspace) Integrate(swarm.TaskView) error              { return nil }
 
 const engramRule = "The memory tools (mem_save, mem_search) are the swarm's shared memory: search it before assuming, and save decisions and non-obvious findings other agents will need."
 

@@ -31,8 +31,9 @@ type Runner interface {
 type Workspace interface {
 	// Prepare returns the directory the task's next turn runs in. Idempotent.
 	Prepare(t TaskView) (string, error)
-	// Checkpoint records the task's work after a turn.
-	Checkpoint(t TaskView) error
+	// Checkpoint records the task's work after a turn. It returns the paths the task
+	// changed outside the ones it owns: those are not recorded and never reach the parent.
+	Checkpoint(t TaskView) (unowned []string, err error)
 	// Integrate folds the task's finished work into its parent's workspace. An error
 	// (e.g. a merge conflict) fails the task.
 	Integrate(t TaskView) error
@@ -276,6 +277,9 @@ func (k *Kernel) schedule(ctx context.Context) {
 					case ds != StDone:
 						ready = false
 					}
+					if t.Status != StPending {
+						break // canceled once is enough
+					}
 				}
 				if ready && t.Status == StPending {
 					blocked = k.tryStart(ctx, t, false, blocked)
@@ -364,8 +368,12 @@ func (k *Kernel) startTurn(ctx context.Context, t *Task, resume bool) {
 		}
 		k.emit(EvTurnEnded, t, d)
 		if k.cfg.Workspace != nil {
-			if werr := k.cfg.Workspace.Checkpoint(k.view(t)); werr != nil {
+			unowned, werr := k.cfg.Workspace.Checkpoint(k.view(t))
+			if werr != nil {
 				k.emit(EvWorkspaceError, t, Data{Error: werr.Error()})
+			}
+			if len(unowned) > 0 {
+				k.emit(EvWorkspaceUnowned, t, Data{Outputs: unowned})
 			}
 		}
 		if t.Status != StRunning {

@@ -960,3 +960,83 @@ func lastBody(gw *fake.Gateway) string {
 	m, _ := gw.LastCall()
 	return m.Body
 }
+
+func TestSchedule_ATaskWithTwoFailedDependenciesIsCanceledOnce(t *testing.T) {
+	c := nt("c", "writer", "z")
+	c.Deps = []string{"a", "b"}
+	fn := func(k *Kernel, s TurnSpec) (port.ProviderResult, error) {
+		if s.Role == "engineer" {
+			return port.ProviderResult{}, errors.New("boom")
+		}
+		return planner(map[string][]NewTask{"Goal": {nt("a", "engineer", "x"), nt("b", "engineer", "y"), c}})(k, s)
+	}
+	k, _, log := newTestKernel(t, fn, nil)
+	run(t, k)
+	if n := count(log, EvTaskCanceled); n != 1 {
+		t.Errorf("task.canceled events = %d, want 1", n)
+	}
+}
+
+// fakeWS is a Workspace that reports unowned paths for one task and can fail integration.
+type fakeWS struct {
+	unowned      map[string][]string
+	failTitle    string
+	prepared     []string
+	integrated   []string
+	checkpointed int
+	mu           sync.Mutex
+}
+
+func (w *fakeWS) Prepare(t TaskView) (string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.prepared = append(w.prepared, t.ID)
+	return "/ws/" + t.ID, nil
+}
+func (w *fakeWS) Checkpoint(t TaskView) ([]string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.checkpointed++
+	return w.unowned[t.Title], nil
+}
+func (w *fakeWS) Integrate(t TaskView) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if t.Title == w.failTitle {
+		return errors.New("merge conflict with work already in the parent workspace, in: README.md\ndetails")
+	}
+	w.integrated = append(w.integrated, t.Title)
+	return nil
+}
+
+func TestWorkspace_TurnsRunInTheTaskDirectoryAndFinishedWorkIsIntegrated(t *testing.T) {
+	ws := &fakeWS{unowned: map[string][]string{"a": {"other/file.py"}}, failTitle: "b"}
+	k, r, log := newTestKernel(t, planner(map[string][]NewTask{"Goal": {nt("a", "engineer", "x"), nt("b", "writer", "y")}}),
+		func(c *Config) { c.Workspace = ws })
+	snap := run(t, k)
+	r.mu.Lock()
+	for _, s := range r.specs {
+		if s.Dir != "/ws/"+s.TaskID {
+			t.Errorf("turn of %s ran in %q", s.TaskID, s.Dir)
+		}
+	}
+	r.mu.Unlock()
+	if a := byTitle(snap, "a"); a.Status != StDone {
+		t.Errorf("a = %+v", a)
+	}
+	b := byTitle(snap, "b")
+	if b.Status != StFailed || b.Summary != "its work could not be integrated into the parent workspace: merge conflict with work already in the parent workspace, in: README.md" {
+		t.Errorf("b = %+v", b)
+	}
+	// the root learns which paths were discarded and that b did not integrate
+	p := r.prompts("t0")[1]
+	if !strings.Contains(p, "DISCARDED, it changed paths it does not own: other/file.py") || !strings.Contains(p, "could not be integrated") {
+		t.Errorf("root resume prompt: %s", p)
+	}
+	if count(log, EvWorkspaceUnowned) != 1 || count(log, EvWorkspaceError) != 1 {
+		t.Errorf("unowned=%d errors=%d", count(log, EvWorkspaceUnowned), count(log, EvWorkspaceError))
+	}
+	if got := strings.Join(ws.integrated, ","); got != "a,Goal" {
+		t.Errorf("integrated = %q, want a then the root", got)
+	}
+}

@@ -85,6 +85,9 @@ type Task struct {
 	Inbox                           []Msg
 	Pending                         *PendingApproval
 	USD                             float64
+	// Unowned are the paths the task's last turn changed outside the ones it owns. The
+	// workspace discarded them, so its parent must know they are missing.
+	Unowned []string
 
 	closing *Close // set by complete_task / submit_review during the running turn
 }
@@ -176,7 +179,7 @@ func (s *State) apply(e Event) {
 		t.Agent = e.Agent
 		s.instances[t.Role]++
 	case EvTurnStarted:
-		t.Status, t.Turns, t.Resumed, t.Inbox, t.closing = StRunning, d.Turn, d.Resumed, nil, nil
+		t.Status, t.Turns, t.Resumed, t.Inbox, t.closing, t.Unowned = StRunning, d.Turn, d.Resumed, nil, nil, nil
 	case EvTurnEnded:
 		if d.Usage != nil {
 			t.USD += d.Usage.CostUSD
@@ -225,6 +228,8 @@ func (s *State) apply(e Event) {
 		t.Pending = &PendingApproval{Intent: *d.Intent, Rest: d.Rest, Close: d.Close}
 	case EvApprovalGranted, EvApprovalDenied:
 		t.Status = StRunning // settling: the kernel emits the outcome next
+	case EvWorkspaceUnowned:
+		t.Unowned = d.Outputs
 	case EvActionDenied, EvActionFailed:
 		t.Feedback = append(t.Feedback, d.Feedback)
 	}

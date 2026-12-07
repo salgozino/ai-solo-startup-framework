@@ -43,6 +43,9 @@ func (k *Kernel) prompt(t *Task, resume bool) string {
 	}
 	writeInbox(&b, t)
 	b.WriteString("\n## Rules\n")
+	if t.Parent != "" {
+		b.WriteString("- Only the paths you own are kept. Anything you create or change elsewhere is discarded when your turn ends; if you need a file you do not own, say so in your summary.\n")
+	}
 	b.WriteString("- The current directory is your workspace. Results travel as files: put the substance in files and pass their paths; keep summaries to 2-4 sentences.\n")
 	lim := k.st.Limits
 	switch {

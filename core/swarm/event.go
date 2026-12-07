@@ -57,6 +57,7 @@ const (
 	EvActionFailed     = "action.failed"
 	EvToolDenied       = "tool.denied"
 	EvWorkspaceError   = "workspace.error"
+	EvWorkspaceUnowned = "workspace.unowned" // a turn changed paths its task does not own; they were discarded
 )
 
 // Gates that stop the scheduler from starting turns. Running turns always finish.

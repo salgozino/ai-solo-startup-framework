@@ -11,6 +11,10 @@
 // A task therefore starts with everything its parent had at that moment, including the
 // merged work of the tasks it depends on. A review task runs inside the worktree of the
 // task it reviews and whatever it changes there is discarded.
+//
+// Ownership is enforced here, not just asked for in a prompt: only changes under the paths
+// a task owns are committed. Everything else it touched is reverted and reported, so it
+// can never reach the parent or collide with a sibling's work.
 package gitworkspace
 
 import (
@@ -48,11 +52,38 @@ func New(root string) (*Workspace, error) {
 	if _, err := w.git(repo, "init", "-q", "-b", "main"); err != nil {
 		return nil, err
 	}
-	if _, err := w.git(repo, "commit", "-q", "--allow-empty", "-m", "swarm workspace"); err != nil {
+	// Build leftovers are never work: two tasks that merely ran the tests would otherwise
+	// both commit the same cache file and conflict on it.
+	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte(defaultIgnore), 0o644); err != nil {
+		return nil, fmt.Errorf("gitworkspace: %w", err)
+	}
+	if _, err := w.git(repo, "add", ".gitignore"); err != nil {
+		return nil, err
+	}
+	if _, err := w.git(repo, "commit", "-q", "-m", "swarm workspace"); err != nil {
 		return nil, err
 	}
 	return w, nil
 }
+
+const defaultIgnore = `# Build and tool leftovers: never part of a task's work.
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+node_modules/
+dist/
+build/
+target/
+coverage/
+.coverage
+*.o
+*.class
+.DS_Store
+`
 
 func (w *Workspace) repo() string { return filepath.Join(w.root, "repo") }
 
@@ -115,33 +146,66 @@ func (w *Workspace) Prepare(t swarm.TaskView) (string, error) {
 
 // Checkpoint implements swarm.Workspace: it commits a work task's changes and throws away
 // whatever a review task changed in the directory it was reviewing.
-func (w *Workspace) Checkpoint(t swarm.TaskView) error {
+func (w *Workspace) Checkpoint(t swarm.TaskView) ([]string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if t.Kind == swarm.KindReview {
-		dir := w.dir(t.ReviewOf, "reviewed")
-		if _, err := w.git(dir, "checkout", "-q", "--", "."); err != nil {
-			return err
-		}
-		_, err := w.git(dir, "clean", "-fdq")
-		return err
+		return nil, w.discard(w.dir(t.ReviewOf, "reviewed"))
 	}
-	return w.commit(w.dir(t.ID, t.Parent), t.ID+": "+t.Title)
+	return w.commit(w.dir(t.ID, t.Parent), t.ID+": "+t.Title, t.Outputs)
 }
 
-func (w *Workspace) commit(dir, message string) error {
+// discard reverts every uncommitted change in dir. Ignored files (caches) stay.
+func (w *Workspace) discard(dir string) error {
+	if _, err := w.git(dir, "checkout", "-q", "--", "."); err != nil {
+		return err
+	}
+	_, err := w.git(dir, "clean", "-fdq")
+	return err
+}
+
+// commit records the changes under owned (everything when owned is empty: the root task)
+// and reverts the rest, returning the paths it reverted.
+func (w *Workspace) commit(dir, message string, owned []string) ([]string, error) {
 	if _, err := os.Stat(dir); err != nil {
-		return nil // the task never ran
+		return nil, nil // the task never ran
 	}
 	status, err := w.git(dir, "status", "--porcelain")
 	if err != nil || strings.TrimSpace(status) == "" {
-		return err
+		return nil, err
 	}
-	if _, err := w.git(dir, "add", "-A"); err != nil {
-		return err
+	if len(owned) == 0 {
+		if _, err := w.git(dir, "add", "-A"); err != nil {
+			return nil, err
+		}
 	}
-	_, err = w.git(dir, "commit", "-q", "-m", message)
-	return err
+	for _, o := range owned {
+		// A path the task owns but never created matches nothing: not an error.
+		if _, err := os.Lstat(filepath.Join(dir, o)); err != nil {
+			if tracked, _ := w.git(dir, "ls-files", "--", o); strings.TrimSpace(tracked) == "" {
+				continue
+			}
+		}
+		if _, err := w.git(dir, "add", "-A", "--", o); err != nil {
+			return nil, err
+		}
+	}
+	if staged, _ := w.git(dir, "diff", "--cached", "--name-only"); strings.TrimSpace(staged) != "" {
+		if _, err := w.git(dir, "commit", "-q", "-m", message); err != nil {
+			return nil, err
+		}
+	}
+	rest, err := w.git(dir, "status", "--porcelain")
+	if err != nil || strings.TrimSpace(rest) == "" {
+		return nil, err
+	}
+	var unowned []string
+	for _, line := range strings.Split(strings.TrimRight(rest, "\n"), "\n") {
+		if len(line) > 3 {
+			unowned = append(unowned, strings.TrimSpace(line[3:]))
+		}
+	}
+	return unowned, w.discard(dir)
 }
 
 // Integrate implements swarm.Workspace: it merges the task's branch into its parent's. A
@@ -156,16 +220,16 @@ func (w *Workspace) Integrate(t swarm.TaskView) error {
 	if _, err := os.Stat(dir); err != nil {
 		return nil
 	}
-	if err := w.commit(dir, t.ID+": "+t.Title); err != nil {
+	if _, err := w.commit(dir, t.ID+": "+t.Title, t.Outputs); err != nil {
 		return err
 	}
 	parentDir := w.repo()
 	if _, err := os.Stat(w.dir(t.Parent, "x")); err == nil {
 		parentDir = w.dir(t.Parent, "x")
 	}
-	// The parent wrote nothing since its last turn, but be safe: a dirty tree would make
-	// the merge refuse or, worse, mix its changes into the merge commit.
-	if err := w.commit(parentDir, t.Parent+": checkpoint before merging "+t.ID); err != nil {
+	// The parent's own work was committed when its turn ended. Anything still uncommitted
+	// there is stray: a dirty tree would make the merge refuse.
+	if err := w.discard(parentDir); err != nil {
 		return err
 	}
 	if _, err := w.git(parentDir, "merge", "-q", "--no-ff", "--no-edit", "-m", "merge "+t.ID+": "+t.Title, branch(t.ID, false)); err != nil {

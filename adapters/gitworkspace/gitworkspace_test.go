@@ -71,7 +71,7 @@ func TestTasksWorkInIsolationAndFinishedWorkReachesTheParent(t *testing.T) {
 		t.Errorf("b sees a's unfinished work")
 	}
 	for _, tv := range []swarm.TaskView{a, b} {
-		if err := w.Checkpoint(tv); err != nil {
+		if _, err := w.Checkpoint(tv); err != nil {
 			t.Fatal(err)
 		}
 		if err := w.Integrate(tv); err != nil {
@@ -98,7 +98,7 @@ func TestNestedTasksMergeIntoTheirLeadThenTheLeadIntoTheRoot(t *testing.T) {
 	lead := work("t1", "t0")
 	leadDir := prepare(t, w, lead)
 	write(t, leadDir, "ARCHITECTURE.md", "the plan")
-	if err := w.Checkpoint(lead); err != nil {
+	if _, err := w.Checkpoint(lead); err != nil {
 		t.Fatal(err)
 	}
 	child := work("t2", "t1")
@@ -150,7 +150,7 @@ func TestReviewRunsInTheReviewedWorkspaceAndItsChangesAreDiscarded(t *testing.T)
 	a := work("t1", "t0")
 	aDir := prepare(t, w, a)
 	write(t, aDir, "report.md", "the deliverable")
-	if err := w.Checkpoint(a); err != nil {
+	if _, err := w.Checkpoint(a); err != nil {
 		t.Fatal(err)
 	}
 	rv := swarm.TaskView{ID: "t2", Parent: "t0", Kind: swarm.KindReview, ReviewOf: "t1"}
@@ -159,7 +159,7 @@ func TestReviewRunsInTheReviewedWorkspaceAndItsChangesAreDiscarded(t *testing.T)
 	}
 	write(t, aDir, "report.md", "tampered by the reviewer")
 	write(t, aDir, "scratch.txt", "reviewer notes")
-	if err := w.Checkpoint(rv); err != nil {
+	if _, err := w.Checkpoint(rv); err != nil {
 		t.Fatal(err)
 	}
 	if read(t, aDir, "report.md") != "the deliverable" || read(t, aDir, "scratch.txt") != "<missing>" {
@@ -183,5 +183,68 @@ func TestReopeningAnExistingWorkspaceKeepsItsHistory(t *testing.T) {
 	}
 	if read(t, w2.Dir(), "a.txt") != "x" {
 		t.Errorf("reopened workspace lost merged work")
+	}
+}
+
+func owning(id, parent string, outputs ...string) swarm.TaskView {
+	tv := work(id, parent)
+	tv.Outputs = outputs
+	return tv
+}
+
+func TestOnlyOwnedPathsAreKeptAndTheRestIsReportedAndReverted(t *testing.T) {
+	w := newWS(t)
+	rootDir := prepare(t, w, root)
+	a := owning("t1", "t0", "src/a.py", "docs")
+	aDir := prepare(t, w, a)
+	write(t, aDir, "src/a.py", "mine")
+	write(t, aDir, "docs/guide/intro.md", "mine too (inside an owned directory)")
+	write(t, aDir, "src/b.py", "someone else's file")
+	write(t, aDir, "NOTES.md", "scratch")
+	unowned, err := w.Checkpoint(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(unowned, ","); got != "NOTES.md,src/b.py" {
+		t.Errorf("unowned = %q, want NOTES.md,src/b.py", got)
+	}
+	if read(t, aDir, "src/b.py") != "<missing>" || read(t, aDir, "NOTES.md") != "<missing>" {
+		t.Errorf("unowned files were left in the task's workspace")
+	}
+	if err := w.Integrate(a); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, rootDir, "src/a.py") != "mine" || read(t, rootDir, "docs/guide/intro.md") == "<missing>" || read(t, rootDir, "src/b.py") != "<missing>" {
+		t.Errorf("the parent got the wrong set of files")
+	}
+	// an owned path the task never created is not an error
+	b := owning("t2", "t0", "never/created.txt", "real.txt")
+	bDir := prepare(t, w, b)
+	write(t, bDir, "real.txt", "x")
+	if unowned, err := w.Checkpoint(b); err != nil || len(unowned) != 0 {
+		t.Errorf("checkpoint with a missing owned path: %v, %v", unowned, err)
+	}
+}
+
+func TestSiblingsThatOnlyRanTheTestsDoNotConflictOnCaches(t *testing.T) {
+	w := newWS(t)
+	rootDir := prepare(t, w, root)
+	a, b := owning("t1", "t0", "pkg/a.py"), owning("t2", "t0", "pkg/b.py")
+	for i, tv := range []swarm.TaskView{a, b} {
+		dir := prepare(t, w, tv)
+		write(t, dir, tv.Outputs[0], "code")
+		// both produce the same cache file with different bytes, as a test run does
+		write(t, dir, "pkg/__pycache__/__init__.cpython-312.pyc", strings.Repeat("x", i+1))
+	}
+	for _, tv := range []swarm.TaskView{a, b} {
+		if err := w.Integrate(tv); err != nil {
+			t.Fatalf("%s: %v", tv.ID, err)
+		}
+	}
+	if read(t, rootDir, "pkg/a.py") != "code" || read(t, rootDir, "pkg/b.py") != "code" {
+		t.Errorf("sibling work missing from the parent")
+	}
+	if read(t, rootDir, "pkg/__pycache__/__init__.cpython-312.pyc") != "<missing>" {
+		t.Errorf("a cache file was integrated")
 	}
 }

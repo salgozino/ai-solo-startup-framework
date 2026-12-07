@@ -354,6 +354,9 @@ func taskLine(t *Task) string {
 	if len(t.Artifacts) > 0 {
 		s += "\n    artifacts: " + strings.Join(t.Artifacts, ", ")
 	}
+	if len(t.Unowned) > 0 {
+		s += "\n    DISCARDED, it changed paths it does not own: " + strings.Join(t.Unowned, ", ")
+	}
 	return s
 }
 

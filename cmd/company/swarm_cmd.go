@@ -320,6 +320,19 @@ func startSwarm(ctx context.Context, rf runFile, dir string, stdout io.Writer, o
 	}
 
 	printer := newEventPrinter(stdout)
+	// On a resume the printer has not seen the earlier events: give it the task titles.
+	if _, err := os.Stat(filepath.Join(dir, "events.jsonl")); err != nil {
+		// a fresh run: nothing to preload
+	} else if old, err := swarm.OpenFileLog(filepath.Join(dir, "events.jsonl")); err == nil {
+		if evs, err := old.Read(0); err == nil {
+			for _, e := range evs {
+				if e.Type == swarm.EvTaskCreated {
+					printer.title[e.Task], printer.role[e.Task] = e.Data.Title, e.Data.Role
+				}
+			}
+		}
+		old.Close()
+	}
 	if opts.onEvent == nil {
 		opts.onEvent = printer.print
 	}
@@ -475,6 +488,8 @@ func (p *eventPrinter) print(e swarm.Event) {
 		line = who + " " + d.Kind + " denied by the risk policy or the human"
 	case swarm.EvActionFailed:
 		line = who + " " + d.Kind + " failed: " + short(d.Error, 160)
+	case swarm.EvWorkspaceUnowned:
+		line = who + " changed paths it does not own; discarded: " + short(strings.Join(d.Outputs, ", "), 200)
 	case swarm.EvWorkspaceError:
 		line = who + " workspace error: " + short(d.Error, 240)
 	case swarm.EvSwarmFinished:
