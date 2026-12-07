@@ -61,9 +61,20 @@ func ControlDir() (string, error) {
 	return dir, nil
 }
 
+// RunKey is the short stable key of a run: the first 16 hex digits of the SHA-256 of its
+// absolute directory. It names the run's control file and the run in the dashboard's URLs.
+func RunKey(runDir string) (string, error) {
+	abs, err := filepath.Abs(runDir)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(abs))
+	return hex.EncodeToString(sum[:8]), nil
+}
+
 // ControlPath is the control file of the run in runDir.
 func ControlPath(runDir string) (string, error) {
-	abs, err := filepath.Abs(runDir)
+	key, err := RunKey(runDir)
 	if err != nil {
 		return "", err
 	}
@@ -71,8 +82,7 @@ func ControlPath(runDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256([]byte(abs))
-	return filepath.Join(dir, hex.EncodeToString(sum[:8])+".json"), nil
+	return filepath.Join(dir, key+".json"), nil
 }
 
 // WriteControl writes cf atomically (0600). cf.Run is made absolute.

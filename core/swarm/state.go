@@ -100,6 +100,8 @@ type State struct {
 	Order        []string
 	Gate         string
 	GateReason   string
+	GateKind     string // budget gate: which limit closed it (LimitCost or LimitWall)
+	StartedAt    time.Time
 	PlanApproved bool
 	Finished     bool
 	USD          float64
@@ -152,7 +154,7 @@ func (s *State) apply(e Event) {
 	t := s.Tasks[e.Task]
 	switch e.Type {
 	case EvSwarmStarted:
-		s.Swarm, s.Goal = e.Swarm, d.Goal
+		s.Swarm, s.Goal, s.StartedAt = e.Swarm, d.Goal, e.TS
 		if d.Limits != nil {
 			s.Limits = *d.Limits
 		}
@@ -166,12 +168,12 @@ func (s *State) apply(e Event) {
 			s.nextTask = n + 1
 		}
 	case EvSwarmPaused:
-		s.Gate, s.GateReason = d.Gate, d.Reason
+		s.Gate, s.GateReason, s.GateKind = d.Gate, d.Reason, d.Kind
 	case EvSwarmResumed:
 		if s.Gate == GatePlan && d.Verdict == "approved" {
 			s.PlanApproved = true
 		}
-		s.Gate, s.GateReason = "", ""
+		s.Gate, s.GateReason, s.GateKind = "", "", ""
 	case EvBudgetExtended:
 		s.Limits.MaxUSD += d.AddUSD
 		s.Limits.MaxTasks += d.AddTasks
@@ -256,33 +258,38 @@ const evSwarmRecovered = "swarm.recovered"
 // TaskView is a read-only copy of a task for callers outside the kernel.
 type TaskView struct {
 	ID, Parent, Title, Brief, Role, Kind, Status, Agent, Summary, Verdict, ReviewOf string
-	Depth, Turns                                                                    int
-	Deps, Outputs, Artifacts, ReviewBy                                              []string
+	Depth, Turns, Attempt                                                           int
+	Deps, Outputs, Artifacts, ReviewBy, WaitOn, Feedback, Unowned                   []string
 	USD                                                                             float64
 	PendingKind, PendingBody                                                        string
 }
 
 // Snapshot is a read-only copy of the swarm for the CLI and the UI.
 type Snapshot struct {
-	Swarm, Goal, Gate, GateReason string
-	Finished, PlanApproved        bool
-	Limits                        Limits
-	USD                           float64
-	InTokens, OutTokens           int64
-	Running                       int
-	Seq                           int64
-	Tasks                         []TaskView
+	Swarm, Goal, Gate, GateReason, GateKind string
+	Finished, PlanApproved                  bool
+	Limits                                  Limits
+	USD                                     float64
+	InTokens, OutTokens                     int64
+	Running                                 int
+	Seq                                     int64
+	// StartedAt and LastAt are the times of the first and the latest event; ActiveS is the
+	// active time in seconds (see State.Active).
+	StartedAt, LastAt time.Time
+	ActiveS           float64
+	Tasks             []TaskView
 }
 
 func (s *State) snapshot() Snapshot {
-	snap := Snapshot{Swarm: s.Swarm, Goal: s.Goal, Gate: s.Gate, GateReason: s.GateReason, Finished: s.Finished,
-		PlanApproved: s.PlanApproved, Limits: s.Limits, USD: s.USD, InTokens: s.InTokens, OutTokens: s.OutTokens, Seq: s.Seq}
+	snap := Snapshot{Swarm: s.Swarm, Goal: s.Goal, Gate: s.Gate, GateReason: s.GateReason, GateKind: s.GateKind,
+		Finished: s.Finished, PlanApproved: s.PlanApproved, Limits: s.Limits, USD: s.USD, InTokens: s.InTokens,
+		OutTokens: s.OutTokens, Seq: s.Seq, StartedAt: s.StartedAt, LastAt: s.LastTS, ActiveS: s.Active.Seconds()}
 	for _, id := range s.Order {
 		t := s.Tasks[id]
 		v := TaskView{ID: t.ID, Parent: t.Parent, Title: t.Title, Brief: t.Brief, Role: t.Role, Kind: t.Kind,
 			Status: t.Status, Agent: t.Agent, Summary: t.Summary, Verdict: t.Verdict, ReviewOf: t.ReviewOf,
-			Depth: t.Depth, Turns: t.Turns, Deps: t.Deps, Outputs: t.Outputs, Artifacts: t.Artifacts,
-			ReviewBy: t.ReviewBy, USD: t.USD}
+			Depth: t.Depth, Turns: t.Turns, Attempt: t.Attempt, Deps: t.Deps, Outputs: t.Outputs, Artifacts: t.Artifacts,
+			ReviewBy: t.ReviewBy, WaitOn: t.WaitOn, Feedback: t.Feedback, Unowned: t.Unowned, USD: t.USD}
 		if t.Pending != nil {
 			v.PendingKind = t.Pending.Intent.Kind
 			v.PendingBody = fmt.Sprint(t.Pending.Intent.Payload["body"])
