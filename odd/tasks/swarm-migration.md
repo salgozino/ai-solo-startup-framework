@@ -243,6 +243,8 @@ Every run used the built `company swarm` CLI against real provider CLIs. Run dir
 
 | v11, v12-telegram (pi + Haiku, real Telegram gateway) | `.env` loading, real delivery of a risky (approved) and a safe action | Credentials came from the repo's `.env` (names printed, values never). First attempt: the swarm failed with "swarm stalled" while the send was in flight (defect 13). After the fix both runs logged `action.executed` and finished done; no token-shaped string in any run artifact. Receipt on the phone is for the user to confirm. |
 
+| v13–v16-notify (pi + Haiku, real Telegram) | Framework notifications, all six kinds | `notify.sent` logged for `plan`, `done` (v13), `budget` (v14), `approval` (v15), `task_failed` and `failed` (v16). In v15 the first `task_failed` send failed on a connection reset **and its error carried the bot token** (defect 15). After the fix and a retry policy, v16 delivered both. Receipt on the phone is for the user to confirm. |
+
 Defects found by the real runs (each fixed with a regression test):
 
 1. Two engineers that only ran the tests both committed the same `__pycache__` file; the merge
@@ -278,6 +280,12 @@ Defects found by the real runs (each fixed with a regression test):
     directory and next to the config; gateway credentials are then removed from the environment
     the agents inherit.
 
+15. **Secret leak.** A failed Telegram request returned Go's `url.Error`, whose text is the whole
+    URL, and the Bot API carries the token in the URL path: the token was printed to the terminal
+    and written to `events.jsonl`. Pre-existing in `gateways/telegram`, so the company path had it
+    too. Fix: `Send` strips the URL from every error. The two files were scrubbed; the token must
+    be rotated. A notification is now retried twice before it is reported as failed.
+
 Also verified without real models: 221 agents on 3 levels under `-race` (`TestScale_*`), and the
 whole CLI flow (plan gate, verdict, budget pause, operator commands, interrupt + resume) against
 scripted providers with real git worktrees (`cmd/company/swarm_test.go`).
@@ -290,8 +298,9 @@ wired and unit-tested and was never run; treat it as untested until that decisio
 
 Known limits, measured, not hypotheses:
 
-- A coordinator asked to notify did so in 3 of 4 real runs (v1 did not). A notification that must
-  not be missed should not depend on a model's choice.
+- A coordinator asked to notify did so in 3 of 4 real runs (v1 did not). That is why the framework
+  now sends the notifications itself (`notify.on`); the agent's own `telegram_send` is still in the
+  risk policy and the user intends to revisit it.
 - If the `company` process is killed during a claude turn, that turn's cost is lost: claude reports
   cost only in its last line and nobody is left to read it.
 - On every provider, a model call in flight at the moment of a kill is never reported.
@@ -311,6 +320,7 @@ Known limits, measured, not hypotheses:
 - T8 [P3,P4] Wiring, control API, `company swarm` CLI — inline — commit: 7a8173f (done)
 - T9 [P3,P6] `examples/swarm` library, Engram wiring — inline — commit: "feat(examples): a starter swarm" (done)
 - T10 Fixes from the real runs (defects 1–8) — inline — commits d8ee89f and the six `fix(...)`/`feat(pi)` commits after it (done)
+- T10b Framework notifications (`notify.on`), `.env` loading, exact cost, wall clock, orphan reaping, Telegram token scrub — inline — commits 8b1d3eb..d0f42c1 (done)
 - T11 [P7] Dashboard — pending, to be designed with the user
 - T12 [P8] Federation — pending
 - T13 [P9] Retire the per-agent company path; port `examples/software-factory` to a swarm template — pending
