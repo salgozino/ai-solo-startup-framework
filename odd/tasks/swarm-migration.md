@@ -1,8 +1,10 @@
 # Swarm migration: from a company of fixed agents to goal-driven swarms (50+ agents)
 
-Status: **PLAN — awaiting user approval. No production code changed.**
-Spike: branch `spike/swarm`, worktree `.worktrees/swarm-spike`, commit `da94266` (throwaway, never merged).
-Evidence: `cmd/swarmspike/evidence/` on that branch (event logs, rendered views, one delivered report).
+Status: **P0–P6 implemented on `feat/swarm` (worktree `.worktrees/swarm`), validated against real
+models; the CLI is usable. Not merged, no PR yet. The dashboard (P7) is next and still to be designed
+with the user.**
+Spike (design validation, throwaway): branch `spike/swarm`, commit `da94266`, evidence under
+`cmd/swarmspike/evidence/` there. Implementation evidence: "Implementation runs" below.
 
 ## Objective
 
@@ -108,7 +110,13 @@ Not validated — see "Open risks".
 | `ui/` (vanilla JS, SSE, Playwright suite) | Kept and extended; SSE switches from "full task list per change" to incremental events. |
 | `cmd/company materialize` | Kept as an alias that runs the `company` template. |
 
-## Decisions I need from you
+## Decisions (settled 2026-12-07)
+
+All four accepted as proposed. D3 changed shape: "modelos por defecto no lo tengo claro, quizas eso
+si puede ir en el yaml" — tiers live in `swarm.yaml` (`tiers: {cheap: {provider, model}, ...}`) and a
+role only names its tier. The test runs used Haiku on every tier.
+
+### As proposed
 
 - **D1 — A2A inside the swarm.** Earlier I said agents would keep talking A2A over HTTP even on one
   host. The runs argue against it: workers are ephemeral subprocesses with no endpoint, one run spawned
@@ -214,11 +222,76 @@ main bottleneck — the same join model this plan uses).
   nothing stops a `bash` call from writing elsewhere.
 - **Messages to an agent whose task already finished are never read.** Delivery is at the next turn.
 
+## Implementation runs (2026-12-07, `feat/swarm`)
+
+Every run used the built `company swarm` CLI against real provider CLIs. Run directories are under
+`.swarm/runs/` in the worktree (ignored by git).
+
+| Run | What it exercised | Result |
+|-----|-------------------|--------|
+| v1-app (pi + Haiku) | Plan gate, reject with a reason, re-plan, approve, operator note, git worktrees, review panel, Engram | Done, 5 agents, $0.29, 4 min. First plan rejected from the CLI; the second followed the reason. I re-ran the deliverable: 18 tests pass, the three documented behaviors hold. The note ("state the exact number of unit tests") is in the final summary. **The coordinator never called `telegram_send` although the goal asked for it.** |
+| v2-big (pi + Haiku) | Two workstreams, leads, 19 agents, pause/unpause, SIGKILL + resume, Ctrl-C + resume, budget pause + extend, evidence review with rework | Done, 22 tasks, $2.75 logged, 24 min active. I re-ran the deliverable: 114 tests pass; the report cites 8 URLs. Recovered three times from the log without redoing finished tasks. **Four defects found and fixed during the run** (below). |
+| v3-claude (claude-code + Haiku) | The claude adapter in a swarm, risky action with a real model, verdict from the CLI | First attempt: both writers reported "permission denied" (defect 5). After the fix: done, 4 agents, $0.02; the model called `telegram_send`, the task parked, `swarm verdict t0 approve` released it. The send itself then failed with "no gateway is configured" — expected, this machine has no Telegram credentials. |
+| v4-depth (pi + Haiku) | Three levels with real models, `kill` on a running task | root → tech-lead → research-lead → 3 writers ran at depths 1, 2, 3. `swarm kill t5` interrupted the pi process; the lead was resumed and re-staffed that file. First attempt hit defect 6; the lead then re-created finished tasks (defect 7). |
+
+Defects found by the real runs (each fixed with a regression test):
+
+1. Two engineers that only ran the tests both committed the same `__pycache__` file; the merge
+   conflicted and four tasks were lost. Fix: the workspace commits only the paths a task owns,
+   reverts and reports the rest, and seeds a `.gitignore`.
+2. A task with two failed dependencies was canceled twice (duplicate event).
+3. `git checkout -- .` fails in a worktree with no tracked files; a lead's integration failed on it.
+4. A finished task kept its paths forever, so the coordinator could not create a fix task for a
+   delivered report. Fix: a follow-up created from above may own them again.
+5. claude `-p` refuses Write/Edit/Bash without an explicit grant. Fix: `BuiltinTools` on the adapter.
+6. A lead staffed its last-level task with another lead, which could neither delegate nor write.
+   Fix: `create_tasks` refuses a delegating role at the last level.
+7. A lead resumed after a second batch saw only that batch and staffed finished work again.
+   Fix: the resume prompt lists every task it created.
+8. Coordinators on pi had write tools and one copied a failed workstream's files itself.
+   Fix: delegators get read-only built-ins on pi too.
+
+Also verified without real models: 221 agents on 3 levels under `-race` (`TestScale_*`), and the
+whole CLI flow (plan gate, verdict, budget pause, operator commands, interrupt + resume) against
+scripted providers with real git worktrees (`cmd/company/swarm_test.go`).
+
+### Still not validated
+
+- **Telegram delivery from a swarm.** No credentials on this machine. The path up to the gateway call
+  ran with a real model; delivery itself only against the fake gateway.
+- **opencode as a swarm provider.** The CLI is not installed here. Wired, unit-tested, never run.
+- **A coordinator that notifies on its own.** In v1 it was asked to and did not; in v3 it did only
+  when told "as your very last step call the telegram_send tool".
+- **Quality at 50+ real agents.** The largest real run had 19. Scale is proven on scripted agents.
+- **`wrapup` and wall-clock pause with real models.** Covered by tests only.
+- **Orphan provider processes after a hard kill.** After SIGKILL of the kernel no `pi` process was
+  left (it exits when its stdout pipe breaks). Not checked for claude or opencode.
+- **Cost accuracy.** The usage of an interrupted or killed turn is not recorded.
+- **OTel export and the dashboard** (P7), by decision.
+
 ## Tasks
 
 - T1 [S15] Research, baseline scale test, spike kernel, real e2e runs — inline — commit: da94266 on `spike/swarm` (done)
-- T2 [S1–S16] This plan — inline — uncommitted on master, awaiting approval
-- T3.. — one ODD task file per phase P0–P9, created when the plan is approved
+- T2 [S1–S16] This plan — inline — commit: 7129b06 (done)
+- T3 [P0] Adapters report usage and honor a per-call working directory — inline — commit: 7129b06 (done)
+- T4 [P1,P2,P4] `core/swarm` kernel — inline — commit: 0cb4f31 (done)
+- T5 [P2] Swarm MCP tools — inline — commit: after 0cb4f31, "feat(mcp): synchronous swarm tools" (done)
+- T6 [P5] `adapters/gitworkspace` — inline — commit: 5c8b928 (done)
+- T7 [P3] `swarm.yaml` — inline — commit: 62b9d84 (done)
+- T8 [P3,P4] Wiring, control API, `company swarm` CLI — inline — commit: 7a8173f (done)
+- T9 [P3,P6] `examples/swarm` library, Engram wiring — inline — commit: "feat(examples): a starter swarm" (done)
+- T10 Fixes from the real runs (defects 1–8) — inline — commits d8ee89f and the six `fix(...)`/`feat(pi)` commits after it (done)
+- T11 [P7] Dashboard — pending, to be designed with the user
+- T12 [P8] Federation — pending
+- T13 [P9] Retire the per-agent company path; port `examples/software-factory` to a swarm template — pending
+- T14 Open a PR for `feat/swarm` — pending, on the user's word
+
+Deviations from the plan as written:
+- TDD: tests were written together with each unit, not strictly before it.
+- P3's "company template" and the port of `examples/software-factory` were not done (T13); `company
+  materialize` is untouched and its tests are green.
+- P6's "swarm summary into the user's own Engram on finish" was not done; the per-run store is wired.
+- P0's live tool-event callback was not done; it belongs with the dashboard.
 
 ## Log
 
@@ -232,3 +305,10 @@ main bottleneck — the same join model this plan uses).
   [...] Dashboard lo dejamos para luego del plan aprobado").
 - L4 (evidence): see "What the validation showed". Real runs cost about $2.45 of Haiku usage in total.
 - L5 (environment): pi 1.6.0, engram 3.6.0, go 1.27.0. `go test ./...` green on master before the spike.
+- L6 (user, 2026-12-07): "las 4 deciiones estan bien, modelos por decto no lo tengo claro, quizas eso
+  si puede ir en el yaml, para las pruebas avanza con eso [...] Valida tambien lo que no quedo validado.
+  Avanza hasta tener el CLI, el dashboard lo vemos luego, pq voy a querer iterar un poco. Todo sale de
+  un nuevo worktree" and "el worktree dentro de este mismo directorio, dentro de .worktree, asi nadie
+  pierde permisos de escritura".
+- L7 (verification): `go vet ./... && go test -race -count=1 ./...` green on `feat/swarm`. claude 2.1.330.
+  Real runs cost about $3.3 of Haiku usage on top of the spike's $2.45.

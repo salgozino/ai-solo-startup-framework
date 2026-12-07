@@ -8,6 +8,65 @@ Supports **pi** (the default), **Claude Code**, and **OpenCode** as provider bac
 
 Built on the [A2A protocol](https://a2a-protocol.org/latest/) (Linux Foundation).
 
+## Swarms
+
+Besides a company of fixed agents, the framework runs **swarms**: you give one goal, a
+coordinator staffs it from a library of role agents, and the swarm works under hard budgets
+and the same fail-closed risk policy. See [examples/swarm](examples/swarm).
+
+```bash
+go build ./cmd/company
+./company swarm run examples/swarm/swarm.yaml --goal "Build a CLI that ..."
+# in another terminal, from the same directory:
+./company swarm status          # task tree, gate, budget
+./company swarm approve         # or: reject "<reason>"
+```
+
+**How it works**
+
+- **Tasks, not agents.** The coordinator creates tasks; each has a role, a brief, the paths it
+  owns, dependencies and an optional review panel. An agent instance (`engineer-3`) is spawned
+  per task and each of its turns is one ephemeral provider CLI run. A lead is a task whose role
+  can delegate: it creates its own tasks and is resumed with their results.
+- **The library is the team.** Every `agents/<role>.md` is a role: frontmatter (`name`,
+  `description`, `tier`, `can_delegate`, `reviewer`, `allowed_actions`, `mcp_servers`,
+  `max_turns`) plus the system prompt as the body. `swarm.yaml` keeps only what is global:
+  tiers (tier → provider and model), limits, workspace, memory, gateways, risk policy.
+- **One event log.** `<run>/events.jsonl` is the source of truth; `status`, `events` and a
+  future dashboard are projections of it, and `company swarm resume` replays it after a crash
+  or Ctrl-C without redoing finished work.
+- **Git worktree per task.** A task works on its own branch, created from its parent's; only
+  the paths it owns are committed (the rest is reverted and reported to its parent) and
+  finished work is merged into the parent. The result is `<run>/workspace/repo`.
+- **Review panels.** `review_by` on a task makes reviewer roles judge the deliverable before it
+  counts as done: all approve → done; otherwise one rework with the objections, then failed.
+
+**What stops and asks you**
+
+| Gate | When | You answer with |
+|------|------|-----------------|
+| Plan | After the coordinator's first plan (`plan_approval: true`) | `swarm approve` / `swarm reject "<reason>"` |
+| Risky action | A role asks for an action whose `risk` is `risky` | `swarm verdict <task> approve\|reject` |
+| Budget | `max_usd` or `wall` is reached | `swarm budget --usd N` to continue, `swarm wrapup` to close with what exists |
+
+A budget never fails a swarm: it pauses it. `reserve` keeps part of `max_usd` for the turns
+that close delegated work, so the swarm can still finish after new work has stopped.
+
+**Steering**: `pause` / `unpause`, `kill <task>` (cancels everything below it),
+`note <task> "<text>"` and `broadcast "<text>"` (read at the task's next turn). Run
+`company swarm help` for all commands.
+
+**Known limits**
+
+- A delegating task waits for *all* its tasks before it is resumed; one slow task holds its parent.
+- A message to a task that is running is read only if that task runs another turn.
+- The usage of a turn that is killed or interrupted is not recorded, so real spend can be
+  slightly above the logged cost.
+- `memory.engram` and per-role `mcp_servers` work with the pi provider only.
+- No dashboard yet: the CLI and the control API (`transport/swarmapi`) are the interface.
+- The control API listens on loopback with a per-run token stored in `<run>/control.json` (0600).
+- opencode as a swarm provider is wired but has not been run against the real CLI.
+
 ## What works today
 
 | Capability | What you actually get |
