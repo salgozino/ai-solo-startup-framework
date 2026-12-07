@@ -46,6 +46,30 @@ result: /…/.swarm/runs/20261207-101500/workspace/repo
 
 ## While it runs
 
+### From the browser
+
+```bash
+./company dashboard --open        # http://127.0.0.1:7777, every run under ./.swarm/runs
+```
+
+It prints a URL with a token; open that one (the token becomes a cookie and leaves the address
+bar). The dashboard shows every run, live or finished:
+
+- **Runs**: state, goal, cost, active time, and how many decisions wait for you.
+- **Inbox**: every plan, risky action and budget pause waiting for you, across runs, with the
+  buttons to answer them.
+- **A run**: the budget bars, the task tree, the selected task's brief, summary, owned paths and
+  the transcript of each turn (what the agent said and which tools it ran), and the timeline.
+  Pause, resume, extend the budget, wrap up, kill a task, note a task, message the coordinator
+  or broadcast from there.
+
+It reads each run's `events.jsonl`, so a finished or crashed run still shows; actions need the
+run to be live (an interrupted run shows the `resume` command to copy). Pick English or Spanish
+in the header; the browser's language is the default. `--runs DIR` (repeatable) adds other
+run directories; a `swarm run` started while the dashboard is up prints a link to its page.
+
+### From the terminal
+
 Every command below reaches the last swarm started from the current directory; add `--run DIR`
 to reach another one.
 
@@ -81,6 +105,7 @@ Finished tasks are not redone. A turn that was running when the process died run
   events.jsonl      every event, in order: the source of truth
   workspace/repo/   the result: one merge per finished task
   workspace/wt/     one git worktree per task, kept for inspection
+  turns/            one transcript per turn (<task>-<turn>.jsonl), secrets masked
   framework.log     MCP requests, for debugging a tool call
   engram/           the swarm's shared memory
   run.json          config path and goal, read by `resume`
