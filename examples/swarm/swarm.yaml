@@ -44,5 +44,11 @@ risk_policy:
 
 # gateways:
 #   telegram:
-#     token_env: TELEGRAM_BOT_TOKEN
+#     token_env: TELEGRAM_BOT_TOKEN      # read from the environment or from a .env file
 #     recipient_env: TELEGRAM_OWNER_ID
+
+# When the framework itself messages you through the gateway. No agent decides these and the
+# risk policy does not apply: they are how you learn that the swarm needs you or is done.
+# Pick any of: plan, approval, budget, done, failed, task_failed. Needs a gateway.
+# notify:
+#   on: [plan, approval, budget, done, failed]

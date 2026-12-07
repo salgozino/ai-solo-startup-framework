@@ -57,6 +57,8 @@ const (
 	EvActionDenied     = "action.denied"
 	EvActionFailed     = "action.failed"
 	EvToolDenied       = "tool.denied"
+	EvNotifySent       = "notify.sent"   // the framework messaged the owner (data.kind says about what)
+	EvNotifyFailed     = "notify.failed" // it tried and the gateway refused
 	EvWorkspaceError   = "workspace.error"
 	EvWorkspaceUnowned = "workspace.unowned" // a turn changed paths its task does not own; they were discarded
 )

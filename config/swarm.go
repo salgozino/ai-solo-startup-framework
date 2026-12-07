@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -27,10 +28,27 @@ type SwarmConfig struct {
 	// Workspace is "git" (a worktree per task) or "shared" (one directory for all).
 	Workspace string
 	// Engram gives every pi agent the swarm's shared memory.
-	Engram     bool
+	Engram bool
+	// Notify lists the moments the framework itself messages the owner through the
+	// gateway. These are not agent actions: no model decides them and the risk policy
+	// does not apply.
+	Notify     []string
 	Gateways   GatewayConfig
 	RiskPolicy map[string]Policy
 }
+
+// Moments the framework can notify the owner about (notify.on in swarm.yaml).
+const (
+	NotifyPlan       = "plan"        // the coordinator's plan awaits approval
+	NotifyApproval   = "approval"    // a risky action awaits a verdict
+	NotifyBudget     = "budget"      // the swarm paused on its cost or wall-clock limit
+	NotifyDone       = "done"        // the swarm finished successfully
+	NotifyFailed     = "failed"      // the swarm ended failed
+	NotifyTaskFailed = "task_failed" // one task failed (the swarm goes on)
+)
+
+// NotifyKinds is every value notify.on accepts, in the order they are documented.
+var NotifyKinds = []string{NotifyPlan, NotifyApproval, NotifyBudget, NotifyDone, NotifyFailed, NotifyTaskFailed}
 
 // SwarmTier is the provider and model behind a role tier.
 type SwarmTier struct {
@@ -90,6 +108,9 @@ func LoadSwarm(path string) (*SwarmConfig, error) {
 		Memory       struct {
 			Engram bool `yaml:"engram"`
 		} `yaml:"memory"`
+		Notify struct {
+			On []string `yaml:"on"`
+		} `yaml:"notify"`
 		Gateways   GatewayConfig     `yaml:"gateways"`
 		RiskPolicy map[string]Policy `yaml:"risk_policy"`
 	}
@@ -217,6 +238,24 @@ func LoadSwarm(path string) (*SwarmConfig, error) {
 				return fail("%v", err)
 			}
 		}
+	}
+	seenNotify := map[string]bool{}
+	for _, kind := range raw.Notify.On {
+		known := false
+		for _, k := range NotifyKinds {
+			known = known || k == kind
+		}
+		switch {
+		case !known:
+			return fail("notify.on: unknown value %q (one of: %s)", kind, strings.Join(NotifyKinds, ", "))
+		case seenNotify[kind]:
+			return fail("notify.on: %q is listed twice", kind)
+		}
+		seenNotify[kind] = true
+		cfg.Notify = append(cfg.Notify, kind)
+	}
+	if len(cfg.Notify) > 0 && cfg.Gateways.Telegram == nil {
+		return fail("notify.on is set but no gateway is configured to send through (gateways.telegram)")
 	}
 	for kind, p := range cfg.RiskPolicy {
 		if p.Risk != "risky" && p.Risk != "safe" {

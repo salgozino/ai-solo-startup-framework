@@ -336,8 +336,21 @@ func startSwarm(ctx context.Context, rf runFile, dir string, stdout io.Writer, o
 		}
 		old.Close()
 	}
-	if opts.onEvent == nil {
-		opts.onEvent = printer.print
+	// The framework's own notifications. The notifier needs the gateway and the kernel,
+	// which exist only after buildSwarm, so events reach it through this indirection.
+	var notify *notifier
+	var early []swarm.Event
+	show := printer.print
+	if opts.onEvent != nil {
+		show = opts.onEvent
+	}
+	opts.onEvent = func(e swarm.Event) {
+		show(e)
+		if notify != nil {
+			notify.Observe(e)
+		} else {
+			early = append(early, e) // emitted while the kernel was being built
+		}
 	}
 	fmt.Fprintf(stdout, "swarm %s\nrun dir: %s\n", rf.Swarm, dir)
 	if reaped := reapOrphans(dir); len(reaped) > 0 {
@@ -348,6 +361,26 @@ func startSwarm(ctx context.Context, rf runFile, dir string, stdout io.Writer, o
 		return err
 	}
 	defer rt.Close()
+	if len(cfg.Notify) > 0 {
+		n := newNotifier(rt.gateway, cfg.Notify, rf.Swarm, dir, rt.resultDir)
+		n.record = rt.kernel.RecordNotification
+		n.onError = func(kind string, err error) {
+			fmt.Fprintf(stdout, "notify: could not send the %q notification: %v\n", kind, err)
+		}
+		// Titles of tasks created before this start (a resume), then whatever the kernel
+		// emitted while it was built.
+		if evs, err := rt.kernel.Events(0); err == nil {
+			for _, e := range evs {
+				n.remember(e)
+			}
+		}
+		for _, e := range early {
+			n.Observe(e)
+		}
+		notify = n
+		defer n.Close(20 * time.Second) // runs before rt.Close: the log is still open
+		fmt.Fprintf(stdout, "notify: you will be messaged on: %s\n", strings.Join(cfg.Notify, ", "))
+	}
 
 	tokenBytes := make([]byte, 24)
 	if _, err := rand.Read(tokenBytes); err != nil {

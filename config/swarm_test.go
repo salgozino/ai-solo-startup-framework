@@ -104,3 +104,27 @@ func TestLoadSwarm_Rejections(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadSwarm_Notify(t *testing.T) {
+	gw := "gateways:\n  telegram:\n    token_env: TELEGRAM_BOT_TOKEN\n"
+	cfg, err := LoadSwarm(writeSwarm(t, minimalSwarm+gw+"notify:\n  on: [plan, approval, budget, done, failed, task_failed]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(cfg.Notify, ","); got != "plan,approval,budget,done,failed,task_failed" {
+		t.Errorf("notify = %s", got)
+	}
+	if cfg, err := LoadSwarm(writeSwarm(t, minimalSwarm)); err != nil || cfg.Notify != nil {
+		t.Errorf("no notify section: %v, %v; want none and no error", cfg.Notify, err)
+	}
+	for name, tc := range map[string]struct{ body, want string }{
+		"unknown value": {gw + "notify:\n  on: [finished]\n", `unknown value "finished"`},
+		"duplicate":     {gw + "notify:\n  on: [done, done]\n", "listed twice"},
+		"no gateway":    {"notify:\n  on: [done]\n", "no gateway is configured"},
+		"unknown key":   {gw + "notify:\n  when: [done]\n", "field when not found"},
+	} {
+		if _, err := LoadSwarm(writeSwarm(t, minimalSwarm+tc.body)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want it to contain %q", name, err, tc.want)
+		}
+	}
+}

@@ -226,3 +226,16 @@ func (k *Kernel) Broadcast(body string) (int, error) {
 	}
 	return n, nil
 }
+
+// RecordNotification logs that the framework notified the owner about kind, or that the
+// attempt failed. Notifications are sent by the composition root, outside the kernel; this
+// only keeps the log complete.
+func (k *Kernel) RecordNotification(kind string, sendErr error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if sendErr != nil {
+		k.emit(EvNotifyFailed, nil, Data{Kind: kind, Error: sendErr.Error()})
+		return
+	}
+	k.emit(EvNotifySent, nil, Data{Kind: kind})
+}

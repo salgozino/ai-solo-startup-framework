@@ -42,6 +42,8 @@ type swarmRuntime struct {
 	fwLog  *os.File
 	// resultDir is where the swarm's finished work ends up.
 	resultDir string
+	// gateway is what the framework's own notifications go through (nil: none configured).
+	gateway port.Gateway
 }
 
 func (rt *swarmRuntime) Close() {
@@ -216,6 +218,10 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 		os.Unsetenv(recipientEnv)
 	}
 
+	if len(cfg.Notify) > 0 && gw == nil {
+		return nil, fmt.Errorf("swarm: notify.on is set but there is no gateway to send through")
+	}
+
 	board := &boardRef{}
 	mcpSrv := transmcp.New(cfg.Tenant, policies, transmcp.NewRegistry(),
 		transmcp.WithSwarm(board), transmcp.WithLogger(slog.New(slog.NewJSONHandler(fwLog, nil))))
@@ -330,7 +336,7 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 	board.mu.Lock()
 	board.k = k
 	board.mu.Unlock()
-	return &swarmRuntime{kernel: k, mcp: mcpSrv, log: evLog, fwLog: fwLog, resultDir: resultDir}, nil
+	return &swarmRuntime{kernel: k, mcp: mcpSrv, log: evLog, fwLog: fwLog, resultDir: resultDir, gateway: gw}, nil
 }
 
 // claudeBuiltins are the claude built-in tools a role is granted: delegators only read,

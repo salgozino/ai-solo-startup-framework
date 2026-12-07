@@ -54,6 +54,21 @@ keeps part of `max_usd` for the turns that close delegated work, and the wall cl
 hold those turns at all, so `wrapup` can always close what exists. `wall` counts only the time
 with at least one turn running: waiting for you, or a stopped process, costs nothing.
 
+**Notifications.** `notify.on` in `swarm.yaml` makes the framework itself message you through
+the gateway, with the command to run when a decision is waiting:
+
+| Value | Sent when |
+|-------|-----------|
+| `plan` | the coordinator's plan awaits your approval |
+| `approval` | a risky action awaits your verdict |
+| `budget` | the swarm paused on its cost or wall-clock limit |
+| `done` / `failed` | the swarm ended |
+| `task_failed` | one task failed (the swarm goes on) |
+
+No agent decides these, the text is built by code, and the risk policy does not apply. Each one
+is logged as `notify.sent` or `notify.failed`. An agent can still ask for `telegram_send` on its
+own; that request goes through the risk policy as before.
+
 **Steering**: `pause` / `unpause`, `kill <task>` (cancels everything below it),
 `note <task> "<text>"` and `broadcast "<text>"` (read at the task's next turn). Run
 `company swarm help` for all commands.
