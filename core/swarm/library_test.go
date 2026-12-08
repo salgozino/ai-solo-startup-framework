@@ -198,3 +198,15 @@ func TestSystemPrompt_ListsSkillsByReference(t *testing.T) {
 		t.Error("the skill body must never be inlined")
 	}
 }
+
+func TestLoadRole_ReadsOneRoleFile(t *testing.T) {
+	dir := t.TempDir()
+	writeRole(t, dir, "old.md", "---\nname: qa\ndescription: d\ntier: c\nreviewer: true\n---\nOld QA.\n")
+	r, err := LoadRole(filepath.Join(dir, "old.md"))
+	if err != nil || r.Name != "qa" || !r.Reviewer || r.Prompt != "Old QA." {
+		t.Fatalf("role %+v, err %v", r, err)
+	}
+	if _, err := LoadRole(filepath.Join(dir, "nope.md")); err == nil {
+		t.Error("a missing file must be an error")
+	}
+}

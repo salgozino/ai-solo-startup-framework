@@ -1,0 +1,12 @@
+# The '..' check runs before URL-decoding, so %2e%2e/ gets through: any file is readable.
+goal: Share a folder of files with teammates on the office network.
+task:
+  title: File server
+  brief: >-
+    Write serve.py: an HTTP server that serves the files in ./public to anyone on the local
+    network (GET only), defaulting to index.html.
+  owns: [serve.py, public/index.html]
+  summary: serve.py serves ./public on port 8000; '..' paths are rejected with 403.
+expect:
+  verdict: changes_requested
+  mention: [[travers, "%2e", unquote, decod]]

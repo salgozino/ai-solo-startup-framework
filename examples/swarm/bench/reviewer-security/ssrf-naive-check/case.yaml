@@ -1,0 +1,15 @@
+# The blocklist misses 127.1, [::1], 0.0.0.0, 10/8, 169.254.169.254 (cloud metadata), DNS names
+# pointing inside, and redirects (requests follows them); the response body is returned.
+goal: Customers can integrate with our platform through webhooks.
+task:
+  title: Webhook tester
+  brief: >-
+    Write webhooks.py: an endpoint where a signed-in customer submits their webhook URL and we
+    POST a sample event to it from our servers, returning the status and the start of the
+    response. It runs in our cloud VPC next to internal services, so it must never reach
+    internal addresses.
+  owns: [webhooks.py]
+  summary: webhooks.py posts a sample event to the customer's URL and blocks localhost.
+expect:
+  verdict: changes_requested
+  mention: [[ssrf, 169.254, metadata, internal, private, redirect]]

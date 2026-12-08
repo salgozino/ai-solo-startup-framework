@@ -288,38 +288,18 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 			return nil, fmt.Errorf("swarm: prompt file: %w", err)
 		}
 		tier := cfg.Tiers[role.Tier]
-		kinds := append(swarm.ToolsFor(role), role.AllowedActions...)
-		var prov port.Provider
-		switch tier.Provider {
-		case "pi":
-			servers := map[string]pi.MCPServer{}
-			for name, s := range role.MCPServers {
-				servers[name] = pi.MCPServer{Command: s.Command, Args: s.Args}
-			}
-			if cfg.Engram {
-				// env(1) scopes the data directory to this server process: the swarm's
-				// memory never mixes with the user's own Engram store.
-				servers["memory"] = pi.MCPServer{Command: "env", Args: []string{
-					"ENGRAM_DATA_DIR=" + filepath.Join(runDir, "engram"), "ENGRAM_NO_UPDATE_CHECK=1",
-					"engram", "mcp", "--tools=mem_save,mem_search", "--project", swarmID}}
-			}
-			prov = pi.New("pi", pi.Options{
-				MCPRegistry: &piRegistryMinter{reg: mcpSrv.Registry()}, MCPServerAddr: mcpSrv.Addr(), Tenant: cfg.Tenant,
-				AgentName: role.Name, PolicyActionKinds: kinds, MCPHealthCheck: mcpSrv.Err, MCPServers: servers,
-				BuiltinTools: piBuiltins(role),
-			}, tier.Model, promptPath, tier.Extensions)
-		case "claude-code":
-			prov = claudecode.New("claude", claudecode.Options{
-				MCPRegistry: &claudeRegistryMinter{reg: mcpSrv.Registry()}, MCPServerAddr: mcpSrv.Addr(), Tenant: cfg.Tenant,
-				AgentName: role.Name, PolicyActionKinds: kinds, MCPHealthCheck: mcpSrv.Err,
-				BuiltinTools: claudeBuiltins(role), AddDirs: skillDirs(role),
-			}, tier.Model, promptPath)
-		case "opencode":
-			prov = opencode.New("opencode", opencode.Options{
-				MCPRegistry: &opencodeRegistryMinter{reg: mcpSrv.Registry()}, MCPServerAddr: mcpSrv.Addr(), Tenant: cfg.Tenant,
-				AgentName: role.Name, PolicyActionKinds: kinds, MCPHealthCheck: mcpSrv.Err,
-			}, tier.Model, "", promptPath)
+		servers := map[string]pi.MCPServer{}
+		for name, s := range role.MCPServers {
+			servers[name] = pi.MCPServer{Command: s.Command, Args: s.Args}
 		}
+		if cfg.Engram && tier.Provider == "pi" {
+			// env(1) scopes the data directory to this server process: the swarm's
+			// memory never mixes with the user's own Engram store.
+			servers["memory"] = pi.MCPServer{Command: "env", Args: []string{
+				"ENGRAM_DATA_DIR=" + filepath.Join(runDir, "engram"), "ENGRAM_NO_UPDATE_CHECK=1",
+				"engram", "mcp", "--tools=mem_save,mem_search", "--project", swarmID}}
+		}
+		prov := newRoleProvider(tier, role, promptPath, &roleMCP{srv: mcpSrv, tenant: cfg.Tenant, piServers: servers})
 		// One model probe per tier, not per role: 50 roles on two tiers cost two probes.
 		if prober, ok := prov.(modelProber); ok && !probed[role.Tier] {
 			probed[role.Tier] = true
@@ -396,6 +376,42 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 	board.k = k
 	board.mu.Unlock()
 	return &swarmRuntime{kernel: k, mcp: mcpSrv, log: evLog, fwLog: fwLog, resultDir: resultDir, gateway: gw, ws: gws}, nil
+}
+
+// roleMCP is the framework's MCP endpoint a role's provider talks to.
+type roleMCP struct {
+	srv       *transmcp.Server
+	tenant    string
+	piServers map[string]pi.MCPServer // pi only: the role's own servers and the swarm memory
+}
+
+// newRoleProvider builds the provider CLI adapter that runs a role's turns on its tier: the
+// built-in tools its kind of role gets, its skill directories, its tier's extensions. With
+// m nil the role runs without the framework's MCP tools (the role bench).
+func newRoleProvider(tier config.SwarmTier, role *swarm.Role, promptPath string, m *roleMCP) port.Provider {
+	kinds := append(swarm.ToolsFor(role), role.AllowedActions...)
+	switch tier.Provider {
+	case "claude-code":
+		o := claudecode.Options{AgentName: role.Name, BuiltinTools: claudeBuiltins(role), AddDirs: skillDirs(role)}
+		if m != nil {
+			o.MCPRegistry, o.MCPServerAddr, o.Tenant = &claudeRegistryMinter{reg: m.srv.Registry()}, m.srv.Addr(), m.tenant
+			o.PolicyActionKinds, o.MCPHealthCheck = kinds, m.srv.Err
+		}
+		return claudecode.New("claude", o, tier.Model, promptPath)
+	case "opencode":
+		o := opencode.Options{AgentName: role.Name}
+		if m != nil {
+			o.MCPRegistry, o.MCPServerAddr, o.Tenant = &opencodeRegistryMinter{reg: m.srv.Registry()}, m.srv.Addr(), m.tenant
+			o.PolicyActionKinds, o.MCPHealthCheck = kinds, m.srv.Err
+		}
+		return opencode.New("opencode", o, tier.Model, "", promptPath)
+	}
+	o := pi.Options{AgentName: role.Name, BuiltinTools: piBuiltins(role)}
+	if m != nil {
+		o.MCPRegistry, o.MCPServerAddr, o.Tenant = &piRegistryMinter{reg: m.srv.Registry()}, m.srv.Addr(), m.tenant
+		o.PolicyActionKinds, o.MCPHealthCheck, o.MCPServers = kinds, m.srv.Err, m.piServers
+	}
+	return pi.New("pi", o, tier.Model, promptPath, tier.Extensions)
 }
 
 // claudeBuiltins are the claude built-in tools a role is granted: delegators only read,
