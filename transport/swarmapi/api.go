@@ -6,7 +6,8 @@
 //	GET  /events?after=<n>  -> {"events": [...]} with Seq > n
 //	POST /control           -> Request in, Response out
 //
-// Every request needs "Authorization: Bearer <token>". Bind it to loopback.
+// Every request needs "Authorization: Bearer <token>". Bind it to loopback. The address
+// and token of a running swarm are in its ControlFile (see controlfile.go).
 package swarmapi
 
 import (

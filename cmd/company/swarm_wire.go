@@ -20,6 +20,7 @@ import (
 	"github.com/salgozino/ai-solo-startup-framework/config"
 	"github.com/salgozino/ai-solo-startup-framework/core/policy"
 	"github.com/salgozino/ai-solo-startup-framework/core/port"
+	"github.com/salgozino/ai-solo-startup-framework/core/redact"
 	"github.com/salgozino/ai-solo-startup-framework/core/swarm"
 	"github.com/salgozino/ai-solo-startup-framework/gateways/telegram"
 	transmcp "github.com/salgozino/ai-solo-startup-framework/transport/mcp"
@@ -90,6 +91,8 @@ func (b *boardRef) ReadTask(id string, in swarm.ReadTaskIn) (string, error) {
 type roleRunner struct {
 	providers map[string]port.Provider
 	pidDir    string
+	runDir    string           // "" records no transcripts
+	redactor  *redact.Redactor // masks secrets in transcripts
 }
 
 func (r *roleRunner) RunTurn(ctx context.Context, spec swarm.TurnSpec) (port.ProviderResult, error) {
@@ -102,6 +105,11 @@ func (r *roleRunner) RunTurn(ctx context.Context, spec swarm.TurnSpec) (port.Pro
 		_ = os.WriteFile(pidFile, []byte(strconv.Itoa(pid)+"\n"), 0o600)
 	})
 	defer os.Remove(pidFile)
+	if r.runDir != "" {
+		var done func()
+		ctx, done = recordTranscript(ctx, transcriptPath(r.runDir, spec.TaskID, spec.Turn), r.redactor)
+		defer done()
+	}
 	return p.RunTask(port.WithWorkDir(ctx, spec.Dir), spec.TaskID, spec.Prompt)
 }
 
@@ -202,6 +210,9 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 	}()
 
 	var gw port.Gateway
+	// Secrets the transcripts must never show, read before the gateway takes its
+	// credentials out of the environment.
+	redactor := redact.New(redact.FromEnv(os.Environ())...)
 	if opts.gatewayOverride != nil {
 		gw = opts.gatewayOverride
 	} else if tg := cfg.Gateways.Telegram; tg != nil {
@@ -323,7 +334,7 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 		Swarm: swarmID, Goal: goal, Library: lib, RootRole: cfg.RootRole, RequirePlanApproval: planApproval,
 		Limits: swarm.Limits{Concurrency: l.Concurrency, MaxTasks: l.MaxTasks, MaxDepth: l.MaxDepth,
 			MaxTurnsPerTask: l.MaxTurnsPerTask, MaxUSD: l.MaxUSD, Reserve: l.Reserve, Wall: l.Wall, TurnTimeout: l.TurnTimeout},
-		Log: evLog, Runner: &roleRunner{providers: providers, pidDir: filepath.Join(runDir, "pids")}, Workspace: ws,
+		Log: evLog, Runner: &roleRunner{providers: providers, pidDir: filepath.Join(runDir, "pids"), runDir: runDir, redactor: redactor}, Workspace: ws,
 		Policy: policy.NewEngine(), Policies: policies, Gateway: gw, OnEvent: opts.onEvent,
 	}
 	if cfg.Engram && opts.providerFor == nil {

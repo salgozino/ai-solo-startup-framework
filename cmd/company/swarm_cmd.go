@@ -21,6 +21,7 @@ import (
 
 	"github.com/salgozino/ai-solo-startup-framework/config"
 	"github.com/salgozino/ai-solo-startup-framework/core/swarm"
+	"github.com/salgozino/ai-solo-startup-framework/dashboard"
 	"github.com/salgozino/ai-solo-startup-framework/transport/swarmapi"
 )
 
@@ -56,13 +57,6 @@ type runFile struct {
 	Swarm  string `json:"swarm"`
 	Goal   string `json:"goal"`
 	Yes    bool   `json:"yes"`
-}
-
-// controlFile is <run>/control.json (0600): how the other commands reach a running swarm.
-type controlFile struct {
-	Addr  string `json:"addr"`
-	Token string `json:"token"`
-	PID   int    `json:"pid"`
 }
 
 // swarmHome is where runs live by default and where the pointer to the last run is kept,
@@ -151,8 +145,8 @@ func runSwarmCmd(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	var cf controlFile
-	if err := readJSON(filepath.Join(dir, "control.json"), &cf); err != nil {
+	cf, err := swarmapi.ReadControl(dir)
+	if err != nil {
 		return fmt.Errorf("no swarm is running in %s (start it with `company swarm resume --run %s`)", dir, dir)
 	}
 	client := &swarmapi.Client{Base: "http://" + cf.Addr, Token: cf.Token}
@@ -389,18 +383,22 @@ func startSwarm(ctx context.Context, rf runFile, dir string, stdout io.Writer, o
 	if _, err := rand.Read(tokenBytes); err != nil {
 		return err
 	}
-	cf := controlFile{Token: hex.EncodeToString(tokenBytes), PID: os.Getpid()}
+	cf := swarmapi.ControlFile{Run: dir, Token: hex.EncodeToString(tokenBytes), PID: os.Getpid()}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return fmt.Errorf("swarm: control api: %w", err)
 	}
 	cf.Addr = ln.Addr().String()
 	defer serveControl(ln, swarmapi.Handler(rt.kernel, cf.Token))()
-	controlPath := filepath.Join(dir, "control.json")
-	if err := writeJSONFile(controlPath, cf); err != nil {
-		return err
+	// Older versions kept the control file in the run directory, where the agents work.
+	_ = os.Remove(filepath.Join(dir, "control.json"))
+	if err := swarmapi.WriteControl(cf); err != nil {
+		return fmt.Errorf("swarm: control file: %w", err)
 	}
-	defer os.Remove(controlPath)
+	defer swarmapi.RemoveControl(dir) //nolint:errcheck // best effort on the way out
+	if addr, ok := dashboard.Announced(); ok {
+		fmt.Fprintf(stdout, "dashboard: %s\n", dashboard.RunURL(addr, dir))
+	}
 
 	snap, err := rt.kernel.Run(ctx)
 	if err != nil {

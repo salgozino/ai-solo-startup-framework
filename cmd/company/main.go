@@ -22,7 +22,7 @@ import (
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintf(os.Stderr, "usage: company <command> [args]\n")
-		fmt.Fprintf(os.Stderr, "commands:\n  materialize <company.yaml>\n  swarm <command>              run and steer a swarm (company swarm help)\n")
+		fmt.Fprintf(os.Stderr, "commands:\n  materialize <company.yaml>\n  swarm <command>              run and steer a swarm (company swarm help)\n  dashboard [flags]            the swarm dashboard (company dashboard --help)\n")
 		os.Exit(1)
 	}
 
@@ -39,6 +39,14 @@ func main() {
 	case "swarm":
 		if err := runSwarmCmd(os.Args[2:], os.Stdout, os.Stderr); err != nil {
 			fmt.Fprintf(os.Stderr, "swarm: %v\n", err)
+			os.Exit(1)
+		}
+	case "dashboard":
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		if err := runDashboardCmd(ctx, os.Args[2:], os.Stdout, os.Stderr); err != nil {
+			fmt.Fprintf(os.Stderr, "dashboard: %v\n", err)
+			stop()
 			os.Exit(1)
 		}
 	default:

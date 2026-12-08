@@ -107,3 +107,56 @@ jobs:
             ui/e2e/playwright-report/
             ui/e2e/test-results/
           retention-days: 7
+
+  dashboard-e2e:
+    name: Dashboard end-to-end (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Same image as ui-e2e; its tag MUST equal @playwright/test in
+    # dashboard/e2e/package-lock.json (checked below).
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      options: --user 1001
+
+    steps:
+      - name: Check out the merge result
+        uses: actions/checkout@v4
+
+      - name: Check the image matches @playwright/test
+        run: |
+          version=$(node -p "require('./dashboard/e2e/package-lock.json').packages['node_modules/@playwright/test'].version")
+          if ! grep -q "mcr.microsoft.com/playwright:v${version}-noble" .github/workflows/ci.yml; then
+            echo "@playwright/test is ${version}: set the dashboard-e2e container image to mcr.microsoft.com/playwright:v${version}-noble"
+            exit 1
+          fi
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dashboard/e2e/package-lock.json
+
+      - name: Install dependencies
+        working-directory: dashboard/e2e
+        run: npm ci
+
+      - name: Run Playwright tests (English and Spanish)
+        working-directory: dashboard/e2e
+        run: npx playwright test
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-playwright-report
+          path: |
+            dashboard/e2e/playwright-report/
+            dashboard/e2e/test-results/
+          retention-days: 7
