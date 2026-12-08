@@ -264,7 +264,7 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 		handle = h
 		defer h.Drain() // release on every return path; idempotent
 
-		path, err := writeEphemeralMCPConfig(a.mcpServerAddr, token)
+		path, err := writeEphemeralMCPConfig(port.TempDir(ctx), a.mcpServerAddr, token)
 		if err != nil {
 			return port.ProviderResult{}, fmt.Errorf("claudecode: mcp config: %w", err)
 		}
@@ -342,6 +342,9 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 
 	// Use StdoutPipe so we control reading. This lets us read only up to the size cap
 	// and then drain the remainder via io.Discard in a goroutine, preventing EPIPE.
+	if err := port.Confine(ctx, cmd); err != nil {
+		return port.ProviderResult{}, fmt.Errorf("claudecode: sandbox: %w", err)
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return port.ProviderResult{}, fmt.Errorf("claudecode: stdout pipe: %w", err)
@@ -509,7 +512,7 @@ func parseUsage(raw []byte) port.Usage {
 //	  "headers": {"Authorization": "Bearer <token>"}}}}
 //
 // The caller is responsible for removing the returned path once the subprocess exits.
-func writeEphemeralMCPConfig(addr, token string) (string, error) {
+func writeEphemeralMCPConfig(dir, addr, token string) (string, error) {
 	cfg := mcpConfigFile{
 		MCPServers: map[string]mcpServerEntry{
 			mcpServerKey: {
@@ -526,7 +529,7 @@ func writeEphemeralMCPConfig(addr, token string) (string, error) {
 		return "", fmt.Errorf("marshal: %w", err)
 	}
 
-	f, err := os.CreateTemp("", "mcp-config-*.json")
+	f, err := os.CreateTemp(dir, "mcp-config-*.json") // dir: visible to a sandboxed CLI
 	if err != nil {
 		return "", fmt.Errorf("create temp file: %w", err)
 	}

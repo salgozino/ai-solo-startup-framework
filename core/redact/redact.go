@@ -33,7 +33,7 @@ var rules = []rule{
 	{regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`), Mask},                                            // AWS access key id
 	{regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`), Mask}, // JWT
 	{regexp.MustCompile(`(?i)(bearer\s+)[A-Za-z0-9._~+/=-]{12,}`), "${1}" + Mask},
-	{regexp.MustCompile(`(?i)\b((?:password|passwd|token|secret|api[_-]?key|access[_-]?key)["']?\s*[:=]\s*["']?)[^\s"'&,;]{6,}`), "${1}" + Mask},
+	{regexp.MustCompile(`(?i)\b([A-Za-z0-9_]*(?:password|passwd|token|secret|api[_-]?key|access[_-]?key)["']?\s*[:=]\s*["']?)[^\s"'&,;]{6,}`), "${1}" + Mask},
 }
 
 // Redactor masks a fixed set of secret values plus credential-shaped strings.

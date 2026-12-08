@@ -67,8 +67,8 @@ a copy of your repository:
   taken gets `-2`, `-3`...
 - A run that ends failed or canceled is not delivered on its own. To keep what exists anyway:
   `./company swarm deliver --run .swarm/runs/<name> [--branch fix/partial]`.
-- The clone has no remote, so no agent can push to your repository. Agents are told to stay inside
-  their workspace, but they run as your user with a shell: that is a rule, not a sandbox.
+- The clone has no remote, so no agent can push to your repository, and the sandbox (below) keeps
+  agents from even seeing your repository: they only see their own task's folder.
 - `--repo` needs `workspace: git` (the default).
 
 ## While it runs
@@ -170,6 +170,68 @@ You are a data analyst. …the system prompt of the role…
 | `allowed_actions: [telegram_send]` | Actions from `risk_policy` this role may ask for. |
 | `mcp_servers` | The role's own stdio MCP servers (pi only): `name: {command, args}`. |
 | `max_turns` | Overrides `limits.max_turns_per_task` for this role. |
+
+## The sandbox
+
+Every agent turn runs inside a [bubblewrap](https://github.com/containers/bubblewrap) sandbox. It
+is on by default and the swarm does not start without it (`apt install bubblewrap`).
+
+What a turn sees:
+
+| Visible | How |
+|---------|-----|
+| Its task's folder (worktree) | writable; read-only for coordinators, leads and reviewers |
+| `/tmp` | its own, `<run>/sandbox/tmp/<task>`, kept across the task's turns |
+| `$HOME` | a fake one, `<run>/sandbox/home`, shared by the run (caches go there) |
+| The system (`/usr`, `/etc`), the agent CLI's installation | read-only |
+| The run's role prompts, the repository's `.git` (for `git log/diff`) | read-only |
+| The run's memory (Engram), the CLI's private config (below) | writable |
+
+Everything else does not exist inside: your home directory (`~/.ssh`, other repositories), the
+source repository of a `--repo` run, the run's event log and transcripts, other tasks' folders,
+the control file, your `/tmp`. Agents see only their own processes, and only an allowlist of
+environment variables (PATH, locale, TERM, the framework's own): tokens in your environment are
+not passed.
+
+**Credentials.** The CLI still needs to log in, so each run gets a private config directory per
+provider (`<run>/sandbox/pi-agent`, `<run>/sandbox/claude`) with a copy of your credential. When the
+CLI refreshes its token inside, the framework copies the new one back to your real config after the
+turn (only if it is still valid JSON with the same accounts). Your real `~/.pi/agent` or `~/.claude`
+is never writable inside, so an agent cannot plant an extension or a hook that would run the next
+time you use the CLI. The agent can read the run's copy of the credential: the CLI is its parent.
+
+**Opening it up**, in `swarm.yaml`:
+
+```yaml
+sandbox:
+  read: [~/datasets]          # extra paths every turn may read
+  write: [~/swarm-output]     # extra paths every turn may write
+  env: [OPENAI_API_KEY]       # extra environment variables to pass
+```
+
+A role can also pass variables with `env: [NAME]` in its frontmatter; its `mcp_servers` commands are
+mounted automatically. `sandbox: off` runs agents unconfined, as you, and says so at every start.
+
+**Secrets inside the workspace.** The sandbox decides what an agent can reach, not what it reads
+there: a credential in a file of the workspace (a config file of a `--repo` run) reaches the model as
+text. pi agents run without your own pi extensions (`-ne`), so a redaction extension must be named
+explicitly. With a `tool_result` redaction extension such as `pi-redact`, the model and the
+transcripts only see `<REDACTED:...>`:
+
+```yaml
+tiers:
+  cheap: {provider: pi, model: anthropic/claude-haiku-4-5, extensions: [~/.pi/agent/extensions/pi-redact]}
+sandbox:
+  read: [~/.config/pi-redact]   # its known-secret hashes (hashes, not secrets)
+```
+
+The framework also masks transcripts on its own (credential shapes, credential-named variables), but
+that happens after the model already saw the text.
+
+**Limits.** The network is not restricted (the agents need the model API and the framework's local
+MCP endpoint). The sandbox supports the pi and claude providers; opencode needs `sandbox: off`. The
+names of the directories on the way to a mounted folder are visible (`ls` of a parent shows the
+mount point), never their contents.
 
 ## Notifications
 

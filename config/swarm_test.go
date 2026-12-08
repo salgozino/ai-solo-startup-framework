@@ -128,3 +128,31 @@ func TestLoadSwarm_Notify(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadSwarm_Sandbox(t *testing.T) {
+	dir := t.TempDir()
+	os.Mkdir(filepath.Join(dir, "agents"), 0o755)
+	load := func(extra string) (*SwarmConfig, error) {
+		p := filepath.Join(dir, "swarm.yaml")
+		os.WriteFile(p, []byte("tenant: acme\nlibrary: agents\ntiers:\n  cheap:\n    model: m\n"+extra), 0o600)
+		return LoadSwarm(p)
+	}
+	cfg, err := load("")
+	if err != nil || !cfg.Sandbox.Enabled {
+		t.Fatalf("default: %+v %v", cfg.Sandbox, err)
+	}
+	if cfg, _ := load("sandbox: off\n"); cfg.Sandbox.Enabled {
+		t.Errorf("sandbox: off left it on")
+	}
+	home, _ := os.UserHomeDir()
+	cfg, err = load("sandbox:\n  read: [~/datasets, tools]\n  write: [/srv/out]\n  env: [OPENAI_API_KEY]\n")
+	if err != nil || !cfg.Sandbox.Enabled || cfg.Sandbox.Read[0] != filepath.Join(home, "datasets") || cfg.Sandbox.Read[1] != filepath.Join(dir, "tools") ||
+		cfg.Sandbox.Write[0] != "/srv/out" || cfg.Sandbox.Env[0] != "OPENAI_API_KEY" {
+		t.Errorf("mapping: %+v %v", cfg.Sandbox, err)
+	}
+	for _, bad := range []string{"sandbox: maybe\n", "sandbox:\n  read: [/]\n", "sandbox:\n  write: [\"~\"]\n", "sandbox:\n  env: [\"A=B\"]\n", "sandbox:\n  mounts: [x]\n"} {
+		if _, err := load(bad); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}

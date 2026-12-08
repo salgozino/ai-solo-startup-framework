@@ -50,7 +50,17 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      # The swarm sandbox runs agents under bubblewrap. Ubuntu 24.04 restricts unprivileged
+      # user namespaces through AppArmor; lift that on the throwaway runner so the sandbox
+      # tests run for real (ASF_REQUIRE_BWRAP turns a skip into a failure).
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get install -y --no-install-recommends bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
       - name: Test
+        env:
+          ASF_REQUIRE_BWRAP: "1"
         run: go test ./... -count=1 -race
 
   ui-e2e:

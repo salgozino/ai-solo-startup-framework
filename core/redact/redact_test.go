@@ -24,8 +24,14 @@ func TestRedact_ExactValuesAndCredentialShapes(t *testing.T) {
 		"git clone https://user:" + j("hunt", "er22") + "@github.com/x/y": "git clone https://<REDACTED>@github.com/x/y",
 		`{"pass` + `word": "correct-horse"}`:                              `{"password": "<REDACTED>"}`,
 		"https://h/x?user=a&tok" + "en=abcdef123456&y=1":                  "https://h/x?user=a&token=<REDACTED>&y=1",
-		aws:                 "<REDACTED>",
-		"ls -la\nREADME.md": "ls -la\nREADME.md",
+		aws: "<REDACTED>",
+		// a credential-named key with a prefix: the "_" left no word boundary before TOKEN
+		// (a real run's transcript kept API_TOKEN=<value> unmasked)
+		"API_TOKEN=" + j("fk_", "0123456789abcdef"):        "API_TOKEN=<REDACTED>",
+		`"db_password": "` + j("hunter", "2hunter2") + `"`: `"db_password": "<REDACTED>"`,
+		"GH_SECRET: " + j("abcdef", "123456"):              "GH_SECRET: <REDACTED>",
+		"tokens are counted per request":                   "tokens are counted per request",
+		"ls -la\nREADME.md":                                "ls -la\nREADME.md",
 	}
 	for in, want := range cases {
 		if got := r.Redact(in); got != want {

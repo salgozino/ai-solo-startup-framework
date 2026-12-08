@@ -42,6 +42,19 @@ workspace: git            # git: a worktree per task, merged into its parent | s
 memory:
   engram: true            # shared memory for pi agents, isolated per run (needs the engram CLI)
 
+# Every agent turn runs in a bubblewrap sandbox that sees only its own task folder (on by default;
+# the swarm does not start without bwrap). Open it up only as far as needed:
+# sandbox:
+#   read: [~/datasets]
+#   write: [~/swarm-output]
+#   env: [OPENAI_API_KEY]
+# sandbox: off            # agents run unconfined, as you
+#
+# pi agents run without your own pi extensions. To mask secrets the agents read in the workspace
+# before the model sees them, name a redaction extension in each pi tier and let it read its config:
+#   cheap: {provider: pi, model: ..., extensions: [~/.pi/agent/extensions/pi-redact]}
+#   sandbox: {read: [~/.config/pi-redact]}
+
 # What each action costs in risk. WHO may ask for it is declared by the roles
 # (allowed_actions in agents/<role>.md). An action that is not listed here is denied.
 risk_policy:

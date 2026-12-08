@@ -391,6 +391,11 @@ func startSwarm(ctx context.Context, rf runFile, dir string, stdout io.Writer, o
 		}
 	}
 	fmt.Fprintf(stdout, "swarm %s\nrun dir: %s\n", rf.Swarm, dir)
+	if cfg.Sandbox.Enabled {
+		fmt.Fprintln(stdout, "sandbox: on — each agent turn sees only its own folder (bubblewrap)")
+	} else {
+		fmt.Fprintln(stdout, "sandbox: OFF (swarm.yaml) — agents run as you, with your files and environment")
+	}
 	if reaped := reapOrphans(dir); len(reaped) > 0 {
 		fmt.Fprintf(stdout, "stopped %d agent process(es) left running by the previous run: %v\n", len(reaped), reaped)
 	}

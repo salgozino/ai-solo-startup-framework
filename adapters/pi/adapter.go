@@ -260,7 +260,7 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 	var handle Drainer
 	var mcpEnv []string
 	if a.mcpRegistry == nil && len(a.mcpServers) > 0 {
-		extPath, err := writeExtensionFile(buildExtensionSource(false, a.mcpServers, a.mcpServerNames))
+		extPath, err := writeExtensionFile(port.TempDir(ctx), buildExtensionSource(false, a.mcpServers, a.mcpServerNames))
 		if err != nil {
 			return port.ProviderResult{}, fmt.Errorf("pi: mcp extension: %w", err)
 		}
@@ -284,7 +284,7 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 		handle = h
 		defer h.Drain() // release on every return path; idempotent
 
-		extPath, err := writeExtensionFile(buildExtensionSource(true, a.mcpServers, a.mcpServerNames))
+		extPath, err := writeExtensionFile(port.TempDir(ctx), buildExtensionSource(true, a.mcpServers, a.mcpServerNames))
 		if err != nil {
 			return port.ProviderResult{}, fmt.Errorf("pi: mcp extension: %w", err)
 		}
@@ -307,6 +307,9 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 
 	var stderrBuf bytes.Buffer
 	cmd.Stderr = &stderrBuf
+	if err := port.Confine(ctx, cmd); err != nil {
+		return port.ProviderResult{}, fmt.Errorf("pi: sandbox: %w", err)
+	}
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -424,8 +427,10 @@ func (a *Adapter) toolSelection(withFramework bool) []string {
 
 // writeExtensionFile writes the static extension source to a 0600 temp file ending in
 // .ts (pi loads extensions by suffix) and returns its path. The caller removes it.
-func writeExtensionFile(source string) (string, error) {
-	f, err := os.CreateTemp("", "asf-pi-mcp-*.ts")
+//
+// dir is where to write it ("" = the default temp dir): a sandboxed CLI only sees its own.
+func writeExtensionFile(dir, source string) (string, error) {
+	f, err := os.CreateTemp(dir, "asf-pi-mcp-*.ts")
 	if err != nil {
 		return "", err
 	}
