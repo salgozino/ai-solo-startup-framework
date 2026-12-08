@@ -366,7 +366,7 @@ Known limits, measured, not hypotheses:
 - T9 [P3,P6] `examples/swarm` library, Engram wiring — inline — commit: "feat(examples): a starter swarm" (done)
 - T10 Fixes from the real runs (defects 1–8) — inline — commits d8ee89f and the six `fix(...)`/`feat(pi)` commits after it (done)
 - T10b Framework notifications (`notify.on`), `.env` loading, exact cost, wall clock, orphan reaping, Telegram token scrub — inline — commits 8b1d3eb..d0f42c1 (done)
-- T10d Seed a swarm from an existing repository — pending, to review with the user first (see "To review next session")
+- T10d Seed a swarm from an existing repository — designed with the user on 2026-12-07, tracked in `odd/tasks/swarm-seed-repo.md`
 - T11 [P7] Dashboard — designed with the user on 2026-12-07, tracked in `odd/tasks/swarm-dashboard.md`
 - T12 [P8] Federation — pending
 - T13 [P9] Retire the per-agent company path; port `examples/software-factory` to a swarm template — pending

@@ -39,11 +39,11 @@ repository and delivers the result back to it as a local branch. Branch: `feat/s
 
 ## Tasks
 
-- T1 [S2,S3,S4,S8] `adapters/gitworkspace`: seeded clone and delivery — pending
-- T2 [S4,S6,S7,S9] `core/swarm`: seed and branch in config, events, state, prompt; `create_tasks.branch` — pending
-- T3 [S1,S4,S5,S10] CLI: `--repo/--ref/--branch`, delivery at the end, `swarm deliver`, resume — pending
-- T4 [S9] Dashboard: seed, branch and delivery in the run header, plan card and timeline — pending
-- T5 [S11] Real run on a throwaway repository — pending
+- T1 [S2,S3,S4,S8] `adapters/gitworkspace`: seeded clone and delivery — inline — commit 1a850cd (done)
+- T2 [S4,S6,S7,S9] `core/swarm`: seed and branch in config, events, state, prompt; `create_tasks.branch` — inline — commit dea348d (done)
+- T3 [S1,S4,S5,S10] CLI: `--repo/--ref/--branch`, delivery at the end, `swarm deliver`, resume — inline — commit 7f6bc5d (done)
+- T4 [S9] Dashboard: seed, branch and delivery in the run header, plan card and timeline — inline — commit 7e04c0f (done)
+- T5 [S11] Real run on a throwaway repository — inline — evidence L3 (done)
 
 ## Log
 
@@ -51,3 +51,17 @@ repository and delivers the result back to it as a local branch. Branch: `feat/s
 - L2 (user decisions): Q1–Q9 as recommended except Q4: "rama local pero con nombre feat/<nombre> o
   fix/<nombre>". Q10: "que lo defina el agente directamente, si lo pasamos manda eso, pero en general lo
   va a definir el agente". Q11–Q16 as recommended.
+- L3 (evidence, real run `.swarm/runs/t10d`, pi + Haiku 4.5, $0.19, 2m58s): source = a throwaway Python
+  repo (`textstats.py` + tests, 2 commits on `main`, an untracked `NOTES.md`). `swarm run --repo` printed
+  the seed (`HEAD`, 6375e12fce70) and the uncommitted-changes warning. The coordinator read `textstats.py`
+  and `test_textstats.py` inside its clone (`<run>/workspace/repo`, never the source), planned changes to
+  those existing files ("Keep all existing word_count behavior and tests unchanged ... textstats.py
+  (modified)") and named `feat/add-lines-option` through `create_tasks.branch`. Approved from the CLI; the
+  run ended done and delivered `feat/add-lines-option` into the source: based on the seeded commit, 4
+  commits (per task + merges), +154/-2 over 3 files. In the source `main` did not move, `NOTES.md` was
+  untouched and there was still no remote. The delivered code's 7 tests pass. The dashboard showed the
+  seed, the dirty note, the branch "named by the coordinator" and the delivery.
+  Outside the framework, about the agents' work: `--lines` prints only the line count, and counts a
+  trailing newline as one more line (`"a b\nc\n"` -> 3); QA and the reviewer approved it. A model-quality
+  observation, not a delivery defect.
+  `go vet ./... && go test -race -count=1 ./...` green; Playwright 12 specs x 2 languages, 24 passed.
