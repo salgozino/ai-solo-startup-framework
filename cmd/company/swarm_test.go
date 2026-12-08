@@ -353,6 +353,16 @@ func TestSwarmWire_LibraryMismatchesFailBeforeAnythingRuns(t *testing.T) {
 			os.WriteFile(filepath.Join(lib, "engineer.md"), []byte("---\nname: engineer\ndescription: d\ntier: cheap\nallowed_actions: [wire_money]\n---\nbody\n"), 0o600)
 		}, `risk_policy does not declare`},
 		"no root role": {func(lib, _ string) { os.Remove(filepath.Join(lib, "coordinator.md")) }, `root_role "coordinator"`},
+		"skills but no skills dir": {func(lib, _ string) {
+			os.WriteFile(filepath.Join(lib, "engineer.md"), []byte("---\nname: engineer\ndescription: d\ntier: cheap\nskills: [go-testing]\n---\nbody\n"), 0o600)
+		}, `role "engineer" declares skills but swarm.yaml has no skills:`},
+		"skill not found": {func(lib, cfg string) {
+			os.MkdirAll(filepath.Join(filepath.Dir(cfg), "skills"), 0o755)
+			f, _ := os.OpenFile(cfg, os.O_APPEND|os.O_WRONLY, 0)
+			f.WriteString("skills: skills\n")
+			f.Close()
+			os.WriteFile(filepath.Join(lib, "engineer.md"), []byte("---\nname: engineer\ndescription: d\ntier: cheap\nskills: [go-testing]\n---\nbody\n"), 0o600)
+		}, `role "engineer": skill "go-testing"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfgPath := swarmFixture(t, "")

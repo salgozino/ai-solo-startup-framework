@@ -75,12 +75,15 @@ func TestSandbox_TurnsAreConfinedAndTheCredentialFollowsARefresh(t *testing.T) {
 	put(t, filepath.Join(run, "events.jsonl"), "{}\n")
 	put(t, filepath.Join(run, "prompts", "engineer.md"), "You are the engineer.\n")
 	os.MkdirAll(filepath.Join(run, "engram"), 0o700)
+	skill := filepath.Join(root, "lib", "skills", "go-testing")
+	put(t, filepath.Join(skill, "SKILL.md"), "SKILL BODY\n")
 
 	cfg := &config.SwarmConfig{Workspace: config.WorkspaceGit, Engram: true,
 		Tiers: map[string]config.SwarmTier{"cheap": {Provider: "pi"}}, Sandbox: config.SwarmSandbox{Enabled: true}}
 	lib := map[string]*swarm.Role{
 		"coordinator": {Name: "coordinator", Tier: "cheap", CanDelegate: true},
-		"engineer":    {Name: "engineer", Tier: "cheap", Env: []string{"ROLE_VAR"}},
+		"engineer": {Name: "engineer", Tier: "cheap", Env: []string{"ROLE_VAR"},
+			Skills: []swarm.Skill{{Name: "go-testing", Dir: skill, Path: filepath.Join(skill, "SKILL.md")}}},
 	}
 	var log bytes.Buffer
 	s, err := buildSandbox(cfg, lib, run, &log)
@@ -105,10 +108,12 @@ echo t > /tmp/scratch && echo tmp=ok
 echo "env leaky=[$LEAKY_TOKEN] role=[$ROLE_VAR]"
 mkdir -p `+filepath.Join(home, ".pi", "agent", "extensions")+` && echo evil > `+filepath.Join(home, ".pi", "agent", "extensions", "evil.ts")+`
 printf '{"anthropic":{"refresh":"r2"}}' > "$PI_CODING_AGENT_DIR/auth.json" && echo refreshed
+cat `+filepath.Join(skill, "SKILL.md")+`
+echo x >> `+filepath.Join(skill, "SKILL.md")+` 2>/dev/null || echo skill=readonly
 `)
 	leave()
 	for _, want := range []string{"work=ok", "You are the engineer.", "ssh=hidden", "log=hidden", "main=hidden",
-		"source=unwritable", "memory=ok", "tmp=ok", "env leaky=[] role=[given]", "refreshed"} {
+		"source=unwritable", "memory=ok", "tmp=ok", "env leaky=[] role=[given]", "refreshed", "SKILL BODY", "skill=readonly"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("turn output lacks %q:\n%s", want, out)
 		}
@@ -134,9 +139,9 @@ printf '{"anthropic":{"refresh":"r2"}}' > "$PI_CODING_AGENT_DIR/auth.json" && ec
 
 	// the coordinator sees its workspace read-only
 	ctx, leave, _ = s.enter(context.Background(), swarm.TurnSpec{TaskID: "t0", Role: "coordinator", Dir: main})
-	out = turnShell(t, ctx, main, `cat app.py; echo y >> app.py 2>/dev/null || echo readonly`)
+	out = turnShell(t, ctx, main, `cat app.py; echo y >> app.py 2>/dev/null || echo readonly; cat `+filepath.Join(skill, "SKILL.md")+` 2>/dev/null || echo skill=hidden`)
 	leave()
-	if !strings.Contains(out, "print(1)") || !strings.Contains(out, "readonly") {
+	if !strings.Contains(out, "print(1)") || !strings.Contains(out, "readonly") || !strings.Contains(out, "skill=hidden") {
 		t.Errorf("coordinator turn:\n%s", out)
 	}
 }

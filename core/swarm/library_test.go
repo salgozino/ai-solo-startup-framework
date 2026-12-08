@@ -97,3 +97,104 @@ func TestFileLog_RoundTripAndTornLastLine(t *testing.T) {
 		t.Errorf("mid-file corruption: err = %v", err)
 	}
 }
+
+func writeSkill(t *testing.T, root, dir, front string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, dir, "SKILL.md"), []byte("---\n"+front+"---\n\nBody.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLoadLibrary_ReadsSkillNames(t *testing.T) {
+	dir := t.TempDir()
+	writeRole(t, dir, "eng.md", "---\nname: eng\ndescription: d\ntier: c\nskills: [go-testing, secure-coding]\n---\nbody\n")
+	lib, err := LoadLibrary(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(lib["eng"].SkillNames, ","); got != "go-testing,secure-coding" {
+		t.Fatalf("SkillNames = %q", got)
+	}
+}
+
+func TestLoadLibrary_RejectsBadSkillNames(t *testing.T) {
+	for name, tc := range map[string]struct{ list, want string }{
+		"bad name":  {"[Go Testing]", `skill "Go Testing" must match`},
+		"duplicate": {"[go, go]", `skill "go" is listed twice`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeRole(t, dir, "eng.md", "---\nname: eng\ndescription: d\ntier: c\nskills: "+tc.list+"\n---\nbody\n")
+			if _, err := LoadLibrary(dir); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestResolveSkills_FillsEachRoleFromTheSkillsDir(t *testing.T) {
+	root := t.TempDir()
+	writeSkill(t, root, "go-testing", "name: go-testing\ndescription: Table tests in Go.\nlicense: MIT\nmetadata:\n  v: \"1\"\n")
+	lib := map[string]*Role{
+		"eng": {Name: "eng", SkillNames: []string{"go-testing"}},
+		"ceo": {Name: "ceo"},
+	}
+	if err := ResolveSkills(lib, root); err != nil {
+		t.Fatal(err)
+	}
+	s := lib["eng"].Skills
+	if len(s) != 1 || s[0].Name != "go-testing" || s[0].Description != "Table tests in Go." ||
+		s[0].Path != filepath.Join(root, "go-testing", "SKILL.md") || s[0].Dir != filepath.Join(root, "go-testing") {
+		t.Fatalf("skills = %+v", s)
+	}
+	if len(lib["ceo"].Skills) != 0 {
+		t.Fatalf("a role without skills got %+v", lib["ceo"].Skills)
+	}
+}
+
+func TestResolveSkills_Rejections(t *testing.T) {
+	for name, tc := range map[string]struct {
+		setup func(root string) string
+		want  string
+	}{
+		"no skills dir":  {func(string) string { return "" }, `role "eng" declares skills but swarm.yaml has no skills:`},
+		"missing skill":  {func(r string) string { return r }, `role "eng": skill "go-testing": `},
+		"name mismatch":  {func(r string) string { writeSkill(t, r, "go-testing", "name: other\ndescription: d\n"); return r }, `name "other" must equal the directory name "go-testing"`},
+		"no description": {func(r string) string { writeSkill(t, r, "go-testing", "name: go-testing\n"); return r }, "description is required"},
+		"no frontmatter": {func(r string) string {
+			_ = os.MkdirAll(filepath.Join(r, "go-testing"), 0o755)
+			_ = os.WriteFile(filepath.Join(r, "go-testing", "SKILL.md"), []byte("just text\n"), 0o600)
+			return r
+		}, "missing frontmatter"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := tc.setup(t.TempDir())
+			lib := map[string]*Role{"eng": {Name: "eng", SkillNames: []string{"go-testing"}}}
+			if err := ResolveSkills(lib, root); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestSystemPrompt_ListsSkillsByReference(t *testing.T) {
+	plain := &Role{Prompt: "You are QA."}
+	if got := plain.SystemPrompt(); got != "You are QA.\n" {
+		t.Fatalf("a role without skills must keep its prompt as is, got %q", got)
+	}
+	r := &Role{Prompt: "You are QA.", Skills: []Skill{
+		{Name: "go-testing", Description: "Table tests in Go.", Path: "/lib/skills/go-testing/SKILL.md"},
+	}}
+	got := r.SystemPrompt()
+	for _, want := range []string{"You are QA.\n", "## Skills", "- go-testing: Table tests in Go. (/lib/skills/go-testing/SKILL.md)", "relative to"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("prompt lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "Body.") {
+		t.Error("the skill body must never be inlined")
+	}
+}

@@ -7,6 +7,8 @@
 tenant: lab
 
 library: agents
+# skills: skills               # <name>/SKILL.md directories a role lists in its frontmatter
+#                             # (skills: [name]); listed by path in its prompt, read on demand
 # root_role: coordinator        # the library role that coordinates (default)
 
 # A role names a tier; a tier names the provider CLI and model that run it.

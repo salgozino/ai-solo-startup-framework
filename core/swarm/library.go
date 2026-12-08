@@ -34,7 +34,12 @@ type Role struct {
 	// Env names environment variables this role's sandboxed turns receive (all others are
 	// dropped, see swarm.yaml sandbox.env).
 	Env []string `yaml:"env"`
+	// SkillNames are the skills this role may read: directories under swarm.yaml's skills:
+	// dir, each with a SKILL.md. They are listed in the system prompt, never inlined.
+	SkillNames []string `yaml:"skills"`
 
+	// Skills are SkillNames resolved by ResolveSkills.
+	Skills []Skill `yaml:"-"`
 	// Path is the role file; providers pass it as the system prompt file.
 	Path string `yaml:"-"`
 	// Prompt is the Markdown body.
@@ -45,6 +50,14 @@ type Role struct {
 type RoleMCPServer struct {
 	Command string   `yaml:"command"`
 	Args    []string `yaml:"args"`
+}
+
+// Skill is an Agent Skills directory (<name>/SKILL.md) a role may read.
+type Skill struct {
+	Name        string
+	Description string
+	Dir         string // absolute directory of the skill
+	Path        string // absolute path of its SKILL.md
 }
 
 var roleNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
@@ -115,7 +128,84 @@ func loadRole(path string) (*Role, error) {
 			return nil, fmt.Errorf("library: %s: mcp_servers.%s: command is required", path, name)
 		}
 	}
+	seen := map[string]bool{}
+	for _, s := range r.SkillNames {
+		if !roleNameRE.MatchString(s) {
+			return nil, fmt.Errorf("library: %s: skill %q must match %s", path, s, roleNameRE)
+		}
+		if seen[s] {
+			return nil, fmt.Errorf("library: %s: skill %q is listed twice", path, s)
+		}
+		seen[s] = true
+	}
 	return r, nil
+}
+
+// ResolveSkills fills every role's Skills from dir (swarm.yaml's skills:, "" when it is not
+// set). A declared skill that is missing or invalid is an error: the swarm does not start.
+func ResolveSkills(lib map[string]*Role, dir string) error {
+	for _, r := range sortedRoles(lib) {
+		if len(r.SkillNames) == 0 {
+			continue
+		}
+		if dir == "" {
+			return fmt.Errorf("library: role %q declares skills but swarm.yaml has no skills: directory", r.Name)
+		}
+		r.Skills = nil
+		for _, name := range r.SkillNames {
+			s, err := loadSkill(dir, name)
+			if err != nil {
+				return fmt.Errorf("library: role %q: skill %q: %w", r.Name, name, err)
+			}
+			r.Skills = append(r.Skills, s)
+		}
+	}
+	return nil
+}
+
+func loadSkill(root, name string) (Skill, error) {
+	skillDir := filepath.Join(root, name)
+	path := filepath.Join(skillDir, "SKILL.md")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return Skill{}, err
+	}
+	rest, ok := bytes.CutPrefix(raw, []byte("---\n"))
+	front, _, found := bytes.Cut(rest, []byte("\n---"))
+	if !ok || !found {
+		return Skill{}, fmt.Errorf("%s: missing frontmatter (--- ... ---)", path)
+	}
+	// Other Agent Skills keys (license, metadata, allowed-tools...) are allowed.
+	var meta struct {
+		Name        string `yaml:"name"`
+		Description string `yaml:"description"`
+	}
+	if err := yaml.Unmarshal(front, &meta); err != nil {
+		return Skill{}, fmt.Errorf("%s: %w", path, err)
+	}
+	switch {
+	case meta.Name != name:
+		return Skill{}, fmt.Errorf("%s: name %q must equal the directory name %q", path, meta.Name, name)
+	case strings.TrimSpace(meta.Description) == "":
+		return Skill{}, fmt.Errorf("%s: description is required (the agent decides by it when to read the skill)", path)
+	}
+	return Skill{Name: name, Description: strings.TrimSpace(meta.Description), Dir: skillDir, Path: path}, nil
+}
+
+// SystemPrompt is the role's system prompt as providers receive it: the Markdown body,
+// plus a list of its skills by reference. The agent reads a skill when its task calls for
+// it; the framework never inlines one, so an unused skill costs no tokens.
+func (r *Role) SystemPrompt() string {
+	if len(r.Skills) == 0 {
+		return r.Prompt + "\n"
+	}
+	var b strings.Builder
+	b.WriteString(r.Prompt + "\n\n## Skills\n\n")
+	b.WriteString("Specialized guidance you can read with your file tools. Read a skill's SKILL.md when your task calls for it; files it mentions are relative to its directory.\n\n")
+	for _, s := range r.Skills {
+		fmt.Fprintf(&b, "- %s: %s (%s)\n", s.Name, s.Description, s.Path)
+	}
+	return b.String()
 }
 
 func sortedRoles(lib map[string]*Role) []*Role {

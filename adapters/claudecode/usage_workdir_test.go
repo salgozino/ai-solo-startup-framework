@@ -118,3 +118,21 @@ wait
 		t.Errorf("the CLI's child process %d outlived the canceled turn", pid)
 	}
 }
+
+func TestRunTask_AddDirsArePassedAndTheListIsTerminated(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "echo-cli")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res, err := New(bin, Options{BuiltinTools: []string{"Read"}, AddDirs: []string{"/s/a", "/s/b"}}, "", "").RunTask(context.Background(), "t1", "hi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Output, "--allowedTools Read --add-dir /s/a /s/b --output-format stream-json") {
+		t.Errorf("argv = %q", res.Output)
+	}
+	res, _ = New(bin, Options{}, "", "").RunTask(context.Background(), "t1", "hi")
+	if strings.Contains(res.Output, "--add-dir") {
+		t.Errorf("no extra directory was configured, argv = %q", res.Output)
+	}
+}

@@ -111,6 +111,10 @@ type Options struct {
 	// "Write", "Edit", "Bash"). Empty grants none: the agent can then only call the
 	// framework's MCP tools.
 	BuiltinTools []string
+	// AddDirs are extra directories the agent may read, passed as --add-dir (the role's
+	// skills). Reads outside the working directory otherwise rest on the bare Read grant,
+	// which the CLI docs warn may change.
+	AddDirs []string
 	// ContextBudget is returned by Capabilities().ContextBudget.
 	ContextBudget int
 	TokenLifetime time.Duration // overrides defaultMintTimeout when non-zero (test-only knob)
@@ -136,6 +140,7 @@ type Adapter struct {
 	agentName         string
 	policyActionKinds []string
 	builtinTools      []string
+	addDirs           []string
 	contextBudget     int
 	tokenLifetime     time.Duration
 	mcpHealthCheck    func() error
@@ -168,6 +173,7 @@ func New(claudeBin string, opts Options, model string, systemPromptPath string) 
 		agentName:         opts.AgentName,
 		policyActionKinds: opts.PolicyActionKinds,
 		builtinTools:      opts.BuiltinTools,
+		addDirs:           opts.AddDirs,
 		contextBudget:     opts.ContextBudget,
 		tokenLifetime:     lifetime,
 		mcpHealthCheck:    opts.MCPHealthCheck,
@@ -311,6 +317,11 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 	if len(allowed) > 0 {
 		args = append(args, "--allowedTools")
 		args = append(args, allowed...)
+	}
+	// --add-dir is variadic too: the unconditional flag below terminates its list.
+	if len(a.addDirs) > 0 {
+		args = append(args, "--add-dir")
+		args = append(args, a.addDirs...)
 	}
 	// --output-format stream-json --verbose is always requested: claude's structured stream
 	// is parsed solely to extract text (never tool_use events — the spec forbids that; see

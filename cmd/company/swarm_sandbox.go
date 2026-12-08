@@ -26,7 +26,7 @@ type turnSandboxer struct {
 
 type roleSandbox struct {
 	readOnly bool     // delegators and reviewers do not write
-	extraRO  []string // the role's MCP server commands, pi extensions
+	extraRO  []string // the role's MCP server commands, pi extensions, skills
 	env      []string // the role's env: frontmatter
 	pc       *sandbox.ProviderConfig
 }
@@ -81,6 +81,9 @@ func buildSandbox(cfg *config.SwarmConfig, lib map[string]*swarm.Role, runDir st
 			if p := resolveBinary(srv.Command); p != "" {
 				rs.extraRO = append(rs.extraRO, p)
 			}
+		}
+		for _, sk := range role.Skills {
+			rs.extraRO = append(rs.extraRO, sk.Dir) // only the role that declares it sees it
 		}
 		for _, ext := range tier.Extensions {
 			if !strings.HasPrefix(ext, "builtin:") {
