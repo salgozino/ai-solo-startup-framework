@@ -74,6 +74,12 @@ type RunSummary struct {
 	ResumeCmd   string    `json:"resume_cmd,omitempty"`
 	Seq         int64     `json:"seq"`
 	Error       string    `json:"error,omitempty"`
+	// A run seeded from a repository: where it started and the branch it is delivered on.
+	Seed          *swarm.Seed `json:"seed,omitempty"`
+	Branch        string      `json:"branch,omitempty"`
+	BranchFixed   bool        `json:"branch_fixed,omitempty"`
+	Delivered     string      `json:"delivered,omitempty"`
+	DeliveryError string      `json:"delivery_error,omitempty"`
 }
 
 // PlanTask is one task of a plan awaiting approval.
@@ -102,6 +108,7 @@ type InboxItem struct {
 	Reason     string     `json:"reason,omitempty"`
 	GateKind   string     `json:"gate_kind,omitempty"`
 	Plan       []PlanTask `json:"plan,omitempty"`
+	Branch     string     `json:"branch,omitempty"` // plan: the delivery branch named so far
 	Since      time.Time  `json:"since"`
 }
 
@@ -301,7 +308,8 @@ func summarize(ru *run, snap swarm.Snapshot, live bool, pending int) RunSummary 
 	s := RunSummary{Key: ru.key, Dir: ru.dir, Name: filepath.Base(ru.dir), Swarm: snap.Swarm, Goal: snap.Goal,
 		Live: live, Gate: snap.Gate, GateReason: snap.GateReason, GateKind: snap.GateKind, USD: snap.USD,
 		MaxUSD: snap.Limits.MaxUSD, WallS: snap.Limits.Wall.Seconds(), ActiveS: snap.ActiveS, Tasks: len(snap.Tasks),
-		Running: snap.Running, Pending: pending, StartedAt: snap.StartedAt, LastAt: snap.LastAt, Seq: snap.Seq, Error: ru.err}
+		Running: snap.Running, Pending: pending, StartedAt: snap.StartedAt, LastAt: snap.LastAt, Seq: snap.Seq, Error: ru.err,
+		Seed: snap.Seed, Branch: snap.Branch, BranchFixed: snap.BranchFixed, Delivered: snap.Delivered, DeliveryError: snap.DeliveryError}
 	for _, t := range snap.Tasks {
 		switch t.Status {
 		case swarm.StDone:
@@ -337,7 +345,7 @@ func inboxOf(ru *run, snap swarm.Snapshot, live bool) []InboxItem {
 	switch snap.Gate {
 	case swarm.GatePlan:
 		it := base
-		it.Kind, it.Reason, it.Since = InboxPlan, snap.GateReason, since
+		it.Kind, it.Reason, it.Since, it.Branch = InboxPlan, snap.GateReason, since, snap.Branch
 		byID := map[string]swarm.TaskView{}
 		for _, t := range snap.Tasks {
 			byID[t.ID] = t

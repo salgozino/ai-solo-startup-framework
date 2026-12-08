@@ -243,3 +243,22 @@ test('clicking the selected task again keeps its detail open', async ({ page, re
   await expect(page.getByTestId('task-brief')).toHaveText('Write app.txt with the app.');
   await expect(page).toHaveURL(new RegExp(`/t1$`));
 });
+
+test('a run seeded from a repository shows where it started and the branch it is delivered on', async ({ page, request }) => {
+  const st = await reset(request);
+  await signIn(page);
+  await page.goto(`/#/runs/${st.keys.finished}`);
+  await expect(page.getByTestId('run-seed')).toHaveText('/home/dev/acme-app @ main (4f2a9c1e8b7d)');
+  await expect(page.getByTestId('run-branch')).toHaveText('feat/tiny-app');
+  await expect(page.getByTestId('run-repo')).toContainText(tr('run.branch.proposed'));
+  await expect(page.getByTestId('run-delivered')).toHaveText('feat/tiny-app');
+  await expect(page.getByTestId('timeline').getByText(tr('ev.workspace.delivered', { branch: 'feat/tiny-app' }))).toBeVisible();
+  // the plan card of the live run names the branch before you approve
+  await page.goto(`/#/runs/${st.keys.live}`);
+  await expect(page.getByTestId('plan-branch')).toHaveText(tr('plan.branch', { branch: 'feat/tiny-app' }));
+  await expect(page.getByTestId('run-delivered')).toHaveCount(0);
+  // an unseeded run shows no repository line
+  await page.goto(`/#/runs/${st.keys.budget}`);
+  await expect(page.getByTestId('run-state')).toBeVisible();
+  await expect(page.getByTestId('run-repo')).toHaveCount(0);
+});

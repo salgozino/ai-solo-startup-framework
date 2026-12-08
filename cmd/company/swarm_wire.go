@@ -33,7 +33,14 @@ type swarmOptions struct {
 	providerFor     func(role *swarm.Role, kernel func() *swarm.Kernel) port.Provider
 	gatewayOverride port.Gateway
 	onEvent         func(swarm.Event)
+	// seed, when set, starts the workspace as a clone of an existing repository; branch is
+	// the delivery branch the human fixed ("" lets the coordinator name it).
+	seed   *swarm.Seed
+	branch string
 }
+
+// seedFileCap is how many of the seeded repository's files the coordinator is shown.
+const seedFileCap = 300
 
 // swarmRuntime is one wired swarm.
 type swarmRuntime struct {
@@ -45,6 +52,8 @@ type swarmRuntime struct {
 	resultDir string
 	// gateway is what the framework's own notifications go through (nil: none configured).
 	gateway port.Gateway
+	// ws is the git workspace (nil with workspace: shared); it delivers a seeded run.
+	ws *gitworkspace.Workspace
 }
 
 func (rt *swarmRuntime) Close() {
@@ -309,13 +318,30 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 	}
 
 	var ws swarm.Workspace
+	var gws *gitworkspace.Workspace
+	var seedFiles []string
+	var seedCount int
 	resultDir := filepath.Join(runDir, "workspace")
+	if opts.seed != nil && cfg.Workspace != config.WorkspaceGit {
+		return nil, fmt.Errorf("swarm: --repo needs workspace: %s (this swarm.yaml uses %s)", config.WorkspaceGit, cfg.Workspace)
+	}
 	if cfg.Workspace == config.WorkspaceGit {
-		g, gerr := gitworkspace.New(resultDir)
+		var g *gitworkspace.Workspace
+		var gerr error
+		if opts.seed != nil {
+			g, gerr = gitworkspace.Seeded(resultDir, *opts.seed)
+		} else {
+			g, gerr = gitworkspace.New(resultDir)
+		}
 		if gerr != nil {
 			return nil, gerr
 		}
-		ws, resultDir = g, g.Dir()
+		if opts.seed != nil {
+			if seedFiles, seedCount, gerr = g.Files(seedFileCap); gerr != nil {
+				return nil, gerr
+			}
+		}
+		ws, gws, resultDir = g, g, g.Dir()
 	} else {
 		ws = sharedWorkspace{dir: resultDir}
 	}
@@ -336,6 +362,7 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 			MaxTurnsPerTask: l.MaxTurnsPerTask, MaxUSD: l.MaxUSD, Reserve: l.Reserve, Wall: l.Wall, TurnTimeout: l.TurnTimeout},
 		Log: evLog, Runner: &roleRunner{providers: providers, pidDir: filepath.Join(runDir, "pids"), runDir: runDir, redactor: redactor}, Workspace: ws,
 		Policy: policy.NewEngine(), Policies: policies, Gateway: gw, OnEvent: opts.onEvent,
+		Seed: opts.seed, Branch: opts.branch, SeedFiles: seedFiles, SeedFileCount: seedCount,
 	}
 	if cfg.Engram && opts.providerFor == nil {
 		kcfg.ExtraRules = []string{engramRule}
@@ -347,7 +374,7 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 	board.mu.Lock()
 	board.k = k
 	board.mu.Unlock()
-	return &swarmRuntime{kernel: k, mcp: mcpSrv, log: evLog, fwLog: fwLog, resultDir: resultDir, gateway: gw}, nil
+	return &swarmRuntime{kernel: k, mcp: mcpSrv, log: evLog, fwLog: fwLog, resultDir: resultDir, gateway: gw, ws: gws}, nil
 }
 
 // claudeBuiltins are the claude built-in tools a role is granted: delegators only read,

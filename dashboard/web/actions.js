@@ -81,6 +81,7 @@ export function inboxCard(item, withRun) {
   if (item.kind === 'plan') {
     const reason = h('textarea', { rows: 2, placeholder: t('plan.reason'), 'data-testid': 'plan-reason', disabled: dis, 'aria-label': t('plan.reason') });
     body = [
+      item.branch ? h('div', { class: 'small', 'data-testid': 'plan-branch' }, t('plan.branch', { branch: item.branch })) : null,
       h('ol', { class: 'plan' }, (item.plan || []).map(planTask)),
       h('form', {
         class: 'actions',

@@ -60,7 +60,10 @@ const (
 	EvNotifySent       = "notify.sent"   // the framework messaged the owner (data.kind says about what)
 	EvNotifyFailed     = "notify.failed" // it tried and the gateway refused
 	EvWorkspaceError   = "workspace.error"
-	EvWorkspaceUnowned = "workspace.unowned" // a turn changed paths its task does not own; they were discarded
+	EvWorkspaceUnowned = "workspace.unowned"         // a turn changed paths its task does not own; they were discarded
+	EvBranchProposed   = "branch.proposed"           // the coordinator named the delivery branch
+	EvDelivered        = "workspace.delivered"       // the result reached the source repository as a branch
+	EvDeliveryFailed   = "workspace.delivery_failed" // it could not
 )
 
 // Gates that stop the scheduler from starting turns. Running turns always finish.
@@ -126,6 +129,8 @@ type Data struct {
 	Tool       string      `json:"tool,omitempty"`
 	Status     string      `json:"status,omitempty"`
 	WallS      float64     `json:"wall_s,omitempty"`
+	Seed       *Seed       `json:"seed,omitempty"`   // swarm.started: where the workspace began
+	Branch     string      `json:"branch,omitempty"` // swarm.started (fixed by the human), branch.proposed, workspace.delivered
 }
 
 // Intent is a policy-classified action a turn asked for (e.g. telegram_send).

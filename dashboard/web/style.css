@@ -185,3 +185,6 @@ ol.plan li { margin-bottom: .45rem; }
   border-radius: var(--radius); max-width: 30rem; box-shadow: 0 4px 18px rgba(0,0,0,.25); z-index: 10;
 }
 #toast.bad { background: var(--bad); color: #fff; }
+
+.repo { margin-top: .35rem; display: flex; flex-wrap: wrap; gap: .2rem .4rem; align-items: baseline; }
+.good { color: var(--good); }

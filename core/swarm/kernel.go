@@ -60,6 +60,13 @@ type Config struct {
 	// ExtraRules are appended to the rules of every work turn (e.g. how to use the
 	// shared memory the composition root wired in).
 	ExtraRules []string
+	// Seed is where the workspace started (nil: an empty repository). Branch, when set, is
+	// the delivery branch fixed by the human; otherwise the coordinator proposes one.
+	// SeedFiles (at most a cap, out of SeedFileCount) show the coordinator the tree.
+	Seed          *Seed
+	Branch        string
+	SeedFiles     []string
+	SeedFileCount int
 	// OnEvent observes every event after it is logged and applied. It is called with the
 	// kernel lock held: it must not call back into the kernel and must not block.
 	OnEvent func(Event)
@@ -114,7 +121,7 @@ func New(cfg Config) (*Kernel, error) {
 	}
 	lim := cfg.Limits
 	k.st.Swarm = cfg.Swarm
-	k.emit(EvSwarmStarted, nil, Data{Goal: cfg.Goal, Limits: &lim})
+	k.emit(EvSwarmStarted, nil, Data{Goal: cfg.Goal, Limits: &lim, Seed: cfg.Seed, Branch: cfg.Branch})
 	k.emit(EvTaskCreated, &Task{ID: "t0"}, Data{Title: "Goal", Role: cfg.RootRole, Brief: cfg.Goal, Kind: KindWork})
 	return k, k.logErr
 }

@@ -227,6 +227,18 @@ func (k *Kernel) Broadcast(body string) (int, error) {
 	return n, nil
 }
 
+// RecordDelivery logs the delivery of the result to the source repository as branch, or
+// its failure.
+func (k *Kernel) RecordDelivery(branch string, err error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if err != nil {
+		k.emit(EvDeliveryFailed, nil, Data{Error: err.Error()})
+		return
+	}
+	k.emit(EvDelivered, nil, Data{Branch: branch})
+}
+
 // RecordNotification logs that the framework notified the owner about kind, or that the
 // attempt failed. Notifications are sent by the composition root, outside the kernel; this
 // only keeps the log complete.

@@ -106,7 +106,7 @@ func TestI18n_EveryKeyTheAppUsesExists(t *testing.T) {
 		swarm.EvTaskFailed, swarm.EvTaskCanceled, swarm.EvReviewVerdict, swarm.EvMessageSent, swarm.EvNoteInjected,
 		swarm.EvApprovalRequired, swarm.EvApprovalGranted, swarm.EvApprovalDenied, swarm.EvActionExecuted,
 		swarm.EvActionDenied, swarm.EvActionFailed, swarm.EvToolDenied, swarm.EvNotifySent, swarm.EvNotifyFailed,
-		swarm.EvWorkspaceError, swarm.EvWorkspaceUnowned, "turn.interrupted", "swarm.recovered"} {
+		swarm.EvWorkspaceError, swarm.EvWorkspaceUnowned, swarm.EvBranchProposed, swarm.EvDelivered, swarm.EvDeliveryFailed, "turn.interrupted", "swarm.recovered"} {
 		if _, ok := en["ev."+ev]; !ok {
 			missing = append(missing, "ev."+ev)
 		}

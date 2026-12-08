@@ -52,6 +52,8 @@ type NewTask struct {
 // CreateTasksIn is the input of create_tasks.
 type CreateTasksIn struct {
 	Tasks []NewTask `json:"tasks"`
+	// Branch is read from the root task only, in a swarm seeded from a repository.
+	Branch string `json:"branch,omitempty" jsonschema:"only the coordinator, when the workspace is a copy of a repository: the git branch the result is delivered on, feat/<slug> for a new feature or fix/<slug> for a fix (slug: lowercase letters, digits, hyphens)"`
 }
 
 // CompleteTaskIn is the input of complete_task.
@@ -216,7 +218,7 @@ func (k *Kernel) CreateTasks(taskID string, in CreateTasksIn) (string, error) {
 		k.emit(EvTaskCreated, &Task{ID: ids[n.Key]}, d)
 		out = append(out, n.Key+"="+ids[n.Key])
 	}
-	return "Created: " + strings.Join(out, ", ") + ". End your turn now; you are resumed with their results.", nil
+	return "Created: " + strings.Join(out, ", ") + "." + k.takeBranch(t, in.Branch) + " End your turn now; you are resumed with their results.", nil
 }
 
 func depCycle(tasks []NewTask) string {

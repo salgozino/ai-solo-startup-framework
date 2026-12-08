@@ -22,6 +22,8 @@ go build ./cmd/company
 ./company swarm status          # task tree, gate, budget
 ./company swarm approve         # or: reject "<reason>"
 ./company dashboard --open      # or watch and steer every run from the browser
+# change an existing project: start from a copy of it, get the result back as a local branch
+./company swarm run examples/swarm/swarm.yaml --repo ~/code/my-app --goal "Add ..."
 ```
 
 **How it works**

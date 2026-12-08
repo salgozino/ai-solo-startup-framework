@@ -7,7 +7,6 @@
   "error.action": "Refused: {msg}",
   "done.action": "Done",
   "back": "← All runs",
-
   "runs.title": "Runs",
   "runs.empty": "No runs yet. Start one with `company swarm run <swarm.yaml> --goal \"...\"`.",
   "runs.col.run": "Run",
@@ -18,7 +17,6 @@
   "runs.col.active": "Active",
   "runs.col.last": "Last activity",
   "runs.pending": "{n} waiting for you",
-
   "state.running": "running",
   "state.paused": "paused",
   "state.interrupted": "interrupted",
@@ -26,7 +24,6 @@
   "outcome.done": "done",
   "outcome.failed": "failed",
   "outcome.canceled": "canceled",
-
   "status.pending": "pending",
   "status.running": "running",
   "status.waiting": "waiting",
@@ -35,7 +32,6 @@
   "status.done": "done",
   "status.failed": "failed",
   "status.canceled": "canceled",
-
   "gate.plan": "The coordinator's plan awaits your approval.",
   "gate.budget.cost": "Paused: the cost limit was reached.",
   "gate.budget.wall": "Paused: the wall-clock limit was reached.",
@@ -45,7 +41,6 @@
   "copy": "Copy",
   "copied": "Copied",
   "notlive": "The run is not live",
-
   "inbox.title": "Inbox",
   "inbox.empty": "Nothing is waiting for you.",
   "inbox.plan": "Plan of {n} tasks",
@@ -53,24 +48,20 @@
   "inbox.budget": "Budget",
   "inbox.run": "Run {name}",
   "inbox.since": "since {time}",
-
   "plan.owns": "owns {paths}",
   "plan.after": "after {deps}",
   "plan.panel": "review: {roles}",
   "plan.approve": "Approve plan",
   "plan.reject": "Reject with reason",
   "plan.reason": "Why? The coordinator plans again with this guidance.",
-
   "verdict.approve": "Approve",
   "verdict.reject": "Reject",
-
   "budget.usd": "Add USD",
   "budget.wall": "Add time (e.g. 30m)",
   "budget.tasks": "Add tasks",
   "budget.extend": "Extend budget",
   "budget.wrapup": "Wrap up",
   "budget.wrapup.confirm": "Cancel every task that has not started, so the swarm closes with what exists?",
-
   "run.goal": "Goal",
   "run.cost": "Cost",
   "run.active": "Active time",
@@ -90,7 +81,6 @@
   "run.result": "Result",
   "run.tree": "Tasks",
   "run.timeline": "Timeline",
-
   "task.select": "Select a task to see its details.",
   "task.role": "Role",
   "task.agent": "Agent",
@@ -116,7 +106,6 @@
   "task.transcript": "Turns",
   "task.transcript.none": "No transcript recorded for this turn.",
   "task.transcript.turn": "Turn {n}",
-
   "tl.filter": "Show",
   "tl.all": "Everything",
   "tl.decisions": "Decisions",
@@ -126,7 +115,6 @@
   "tl.costs": "Costs",
   "tl.selected": "Only the selected task",
   "tl.empty": "No events to show.",
-
   "ev.swarm.started": "Swarm started. Goal: {goal}",
   "ev.swarm.finished": "Swarm finished: {status}, {usd} in {wall}",
   "ev.swarm.paused": "Paused ({gate}): {reason}",
@@ -167,5 +155,18 @@
   "ev.notify.sent": "Notification sent: {kind}",
   "ev.notify.failed": "Notification failed: {kind}: {error}",
   "ev.workspace.error": "{who} workspace error: {error}",
-  "ev.workspace.unowned": "{who} changed paths it does not own; discarded: {paths}"
+  "ev.workspace.unowned": "{who} changed paths it does not own; discarded: {paths}",
+  "run.seed": "Started from",
+  "run.branch": "Delivery branch",
+  "run.branch.fixed": "fixed by you",
+  "run.branch.proposed": "named by the coordinator",
+  "run.branch.none": "not named yet",
+  "run.delivered": "Delivered on",
+  "run.delivered.note": "local branch, not pushed",
+  "run.delivery_failed": "Delivery failed: {error}",
+  "run.dirty": "the repository had uncommitted changes the swarm did not see",
+  "plan.branch": "Will be delivered on {branch}",
+  "ev.branch.proposed": "{who} names the delivery branch {branch}",
+  "ev.workspace.delivered": "Delivered on branch {branch} (local, not pushed)",
+  "ev.workspace.delivery_failed": "Delivery failed: {error}"
 }
