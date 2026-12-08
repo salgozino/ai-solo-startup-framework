@@ -10,19 +10,11 @@ func (k *Kernel) prompt(t *Task, resume bool) string {
 	var b strings.Builder
 	role := k.role(t)
 	fmt.Fprintf(&b, "You are agent %s (role %s) in swarm %s. Your task id is %s.\n", t.Agent, t.Role, k.st.Swarm, t.ID)
-	fmt.Fprintf(&b, "\n## Swarm goal\n%s\n", k.st.Goal)
 	if t.Kind == KindReview {
-		o := k.st.Tasks[t.ReviewOf]
-		fmt.Fprintf(&b, "\n## Deliverable under review (task %s by %s)\nTitle: %s\nThe brief it was given: %s\nIts report: %s\nArtifacts: %s\n",
-			o.ID, o.Agent, o.Title, o.Brief, o.Summary, strings.Join(o.Artifacts, ", "))
-		if len(o.Feedback) > 0 {
-			b.WriteString("This is a rework. The earlier objections were:\n- " + strings.Join(o.Feedback, "\n- ") + "\n")
-		}
-		writeInbox(&b, t)
-		b.WriteString("\n## Rules\n- The current directory holds the deliverable. Read the artifacts; do not modify any file.\n")
-		fmt.Fprintf(&b, "- Review ONLY from your angle, then call %s exactly once with verdict %q or %q and concrete comments.\n", ToolSubmitReview, VerdictApprove, VerdictChanges)
+		k.reviewPrompt(&b, t)
 		return b.String()
 	}
+	fmt.Fprintf(&b, "\n## Swarm goal\n%s\n", k.st.Goal)
 	if t.Parent != "" {
 		fmt.Fprintf(&b, "\n## Your task: %s\n%s\n\nPaths you own (write nowhere else): %s\n", t.Title, t.Brief, strings.Join(t.Outputs, ", "))
 	}
@@ -100,4 +92,41 @@ func writeInbox(b *strings.Builder, t *Task) {
 	for _, m := range t.Inbox {
 		fmt.Fprintf(b, "- from %s: %s\n", m.From, m.Body)
 	}
+}
+
+// reviewPrompt is the body of a review turn. The deliverable is judged against the brief
+// its task was given; the swarm goal is context, and the parts of it that sibling tasks
+// own are named as out of scope. (Reviewers shown the goal first, with nothing else, once
+// rejected a feature because a sibling task's file was not in its worktree.) Callers hold k.mu.
+func (k *Kernel) reviewPrompt(b *strings.Builder, t *Task) {
+	o := k.st.Tasks[t.ReviewOf]
+	fmt.Fprintf(b, "\n## The swarm goal (context only: you do not judge it)\n%s\n", k.st.Goal)
+	fmt.Fprintf(b, "\n## Deliverable under review (task %s by %s)\nTitle: %s\n", o.ID, o.Agent, o.Title)
+	fmt.Fprintf(b, "\n## Acceptance criteria: the brief task %s was given\n%s\n\nPaths task %s owns: %s\n", o.ID, o.Brief, o.ID, strings.Join(o.Outputs, ", "))
+	fmt.Fprintf(b, "\nIts report: %s\nArtifacts: %s\n", o.Summary, strings.Join(o.Artifacts, ", "))
+	if len(o.Unowned) > 0 {
+		fmt.Fprintf(b, "Discarded by the framework (changed outside the paths task %s owns, so not part of the deliverable even if its report mentions them): %s\n", o.ID, strings.Join(o.Unowned, ", "))
+	}
+	if len(o.Feedback) > 0 {
+		b.WriteString("This is a rework. The earlier objections were:\n- " + strings.Join(o.Feedback, "\n- ") + "\n")
+	}
+	var others []string
+	for _, id := range k.st.Order {
+		s := k.st.Tasks[id]
+		if s.ID == o.ID || s.Parent != o.Parent || s.Kind != KindWork {
+			continue
+		}
+		who := s.Agent
+		if who == "" {
+			who = s.Role
+		}
+		others = append(others, fmt.Sprintf("- %s (%s): %s — owns %s", s.ID, who, s.Title, strings.Join(s.Outputs, ", ")))
+	}
+	if len(others) > 0 {
+		b.WriteString("\n## Other parts of the goal belong to other tasks (not part of this deliverable)\n" + strings.Join(others, "\n") + "\n")
+	}
+	writeInbox(b, t)
+	b.WriteString("\n## Rules\n- The current directory holds the deliverable. Read the artifacts; do not modify any file.\n")
+	fmt.Fprintf(b, "- Judge the deliverable against its brief only. Work and files the brief does not assign to task %s, including the other parts of the swarm goal owned by the tasks above, are out of scope: never request changes because they are missing from this directory.\n", o.ID)
+	fmt.Fprintf(b, "- Review ONLY from your angle, then call %s exactly once with verdict %q or %q and concrete comments.\n", ToolSubmitReview, VerdictApprove, VerdictChanges)
 }
