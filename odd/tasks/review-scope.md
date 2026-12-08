@@ -1,5 +1,7 @@
 # Scope reviews to the task's brief
 
+Merged 2026-12-08 as PR #121 (1cfc030).
+
 A reviewer judged a task against the whole swarm goal and rejected a correct feature because a file
 owned by a sibling task was not in its worktree (claude run `sb-claude`, 2026-12-08, recorded in
 `swarm-sandbox.md` L4). Branch: `fix/review-scope`.

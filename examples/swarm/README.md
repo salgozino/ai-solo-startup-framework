@@ -167,7 +167,7 @@ You are a data analyst. …the system prompt of the role…
 | `name`, `description`, `tier` | Required. Quote a description that contains `: `. |
 | `can_delegate: true` | A lead: it creates tasks instead of doing the work, and only gets read access. |
 | `reviewer: true` | A review-panel role: named in `review_by`, never given a task of its own. |
-| `allowed_actions: [telegram_send]` | Actions from `risk_policy` this role may ask for. |
+| `allowed_actions: [<action>]` | Actions from `risk_policy` this role may ask for (the example library grants none). |
 | `mcp_servers` | The role's own stdio MCP servers (pi only): `name: {command, args}`. |
 | `max_turns` | Overrides `limits.max_turns_per_task` for this role. |
 
