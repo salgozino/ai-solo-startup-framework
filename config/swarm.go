@@ -29,6 +29,9 @@ type SwarmConfig struct {
 	Workspace string
 	// Engram gives every pi agent the swarm's shared memory.
 	Engram bool
+	// MemorySummary saves a summary of the run into the owner's own Engram when the swarm
+	// ends (when the engram CLI is installed). On unless `memory: {summary: off}`.
+	MemorySummary bool
 	// Notify lists the moments the framework itself messages the owner through the
 	// gateway. These are not agent actions: no model decides them and the risk policy
 	// does not apply.
@@ -115,7 +118,8 @@ func LoadSwarm(path string) (*SwarmConfig, error) {
 		PlanApproval *bool  `yaml:"plan_approval"`
 		Workspace    string `yaml:"workspace"`
 		Memory       struct {
-			Engram bool `yaml:"engram"`
+			Engram  bool   `yaml:"engram"`
+			Summary string `yaml:"summary"`
 		} `yaml:"memory"`
 		Notify struct {
 			On []string `yaml:"on"`
@@ -231,6 +235,13 @@ func LoadSwarm(path string) (*SwarmConfig, error) {
 
 	if raw.PlanApproval != nil {
 		cfg.PlanApproval = *raw.PlanApproval
+	}
+	switch strings.ToLower(raw.Memory.Summary) {
+	case "", "on", "true":
+		cfg.MemorySummary = true
+	case "off", "false":
+	default:
+		return fail("memory.summary must be on or off, got %q", raw.Memory.Summary)
 	}
 	sb, err := parseSandbox(&raw.Sandbox, basedir)
 	if err != nil {

@@ -41,6 +41,7 @@ workspace: git            # git: a worktree per task, merged into its parent | s
 
 memory:
   engram: true            # shared memory for pi agents, isolated per run (needs the engram CLI)
+  # summary: off          # on by default: when the swarm ends, a summary of the run goes to YOUR Engram
 
 # Every agent turn runs in a bubblewrap sandbox that sees only its own task folder (on by default;
 # the swarm does not start without bwrap). Open it up only as far as needed:

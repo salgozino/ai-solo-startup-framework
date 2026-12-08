@@ -156,3 +156,22 @@ func TestLoadSwarm_Sandbox(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadSwarm_MemorySummary(t *testing.T) {
+	dir := t.TempDir()
+	os.Mkdir(filepath.Join(dir, "agents"), 0o755)
+	load := func(extra string) (*SwarmConfig, error) {
+		p := filepath.Join(dir, "swarm.yaml")
+		os.WriteFile(p, []byte("tenant: acme\nlibrary: agents\ntiers:\n  cheap:\n    model: m\n"+extra), 0o600)
+		return LoadSwarm(p)
+	}
+	if cfg, err := load(""); err != nil || !cfg.MemorySummary {
+		t.Errorf("default: %v %v", cfg.MemorySummary, err)
+	}
+	if cfg, _ := load("memory:\n  engram: true\n  summary: off\n"); cfg.MemorySummary || !cfg.Engram {
+		t.Errorf("summary: off -> %v (engram %v)", cfg.MemorySummary, cfg.Engram)
+	}
+	if _, err := load("memory:\n  summary: maybe\n"); err == nil {
+		t.Errorf("memory.summary: maybe accepted")
+	}
+}

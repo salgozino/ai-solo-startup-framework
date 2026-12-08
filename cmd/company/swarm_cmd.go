@@ -447,6 +447,9 @@ func startSwarm(ctx context.Context, rf runFile, dir string, stdout io.Writer, o
 		fmt.Fprintf(stdout, "dashboard: %s\n", dashboard.RunURL(addr, dir))
 	}
 
+	// A resume of a run that had already ended: the delivery and the summary happened when
+	// it ended (a second delivery used to create <branch>-2).
+	ended := rt.kernel.Snapshot().Finished
 	snap, err := rt.kernel.Run(ctx)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -457,10 +460,17 @@ func startSwarm(ctx context.Context, rf runFile, dir string, stdout io.Writer, o
 	}
 	root := snap.Tasks[0]
 	fmt.Fprintf(stdout, "\nswarm %s: %s — %d tasks, $%.2f\n%s\nresult: %s\n", rf.Swarm, root.Status, len(snap.Tasks), snap.USD, root.Summary, rt.resultDir)
-	if rf.Seed != nil && rt.ws != nil {
+	delivered := ""
+	if ended {
+		fmt.Fprintf(stdout, "this swarm had already ended %s: nothing to deliver or summarize again (deliver by hand: `company swarm deliver --run %s`)\n", root.Status, dir)
+	}
+	if rf.Seed != nil && rt.ws != nil && !ended {
 		if root.Status == swarm.StDone {
 			name, derr := rt.ws.Deliver(rf.Seed.Repo, deliveryBranch(snap, dir))
 			rt.kernel.RecordDelivery(name, derr)
+			if derr == nil {
+				delivered = name
+			}
 			if derr != nil {
 				fmt.Fprintf(stdout, "delivery failed: %v\nretry with `company swarm deliver --run %s`\n", derr, dir)
 			} else {
@@ -469,6 +479,10 @@ func startSwarm(ctx context.Context, rf runFile, dir string, stdout io.Writer, o
 		} else {
 			fmt.Fprintf(stdout, "not delivered: the swarm ended %s. To deliver what exists anyway: `company swarm deliver --run %s`\n", root.Status, dir)
 		}
+	}
+	if cfg.MemorySummary && !ended {
+		title, content := memorySummary(dir, snap, rt.resultDir, delivered, rf)
+		saveMemorySummary(stdout, memoryProject(rf), "swarm/"+filepath.Base(dir), title, content)
 	}
 	if root.Status != swarm.StDone {
 		return fmt.Errorf("the swarm ended %s", root.Status)

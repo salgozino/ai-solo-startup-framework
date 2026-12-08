@@ -382,7 +382,7 @@ Known limits, measured, not hypotheses:
 - T15 Sandbox every agent turn (bubblewrap) — `odd/tasks/swarm-sandbox.md` — PR #120, merged 93aaa29 (done)
 - T16 Scope reviews to the task's brief — `odd/tasks/review-scope.md` — PR #121, merged 1cfc030 (done)
 - T17 Remove `telegram_send` from the agents of the example library (the framework notifies) — inline — branch `chore/close-out` (done). Real run (pi + Haiku, $0.05) with a goal that asked to notify the owner: done, no action or approval event, the coordinator never tried to message
-- T18 Swarm summary into the user's own Engram on finish (P6 leftover) — pending
+- T18 Swarm summary into the user's own Engram on finish (P6 leftover) — `odd/tasks/swarm-memory-summary.md` — branch `feat/swarm-memory-summary` (done)
 - T19 Restrict the network of sandboxed agents — pending (separate task by decision)
 - T20 Codex provider — out of scope for now; opencode stays untested as a swarm provider and is refused by the sandbox — pending
 - T21 Dashboard extras: launch and resume runs from the UI, a real chat with the coordinator — pending
@@ -391,7 +391,7 @@ Deviations from the plan as written:
 - TDD: tests were written together with each unit, not strictly before it.
 - P3's "company template" and the port of `examples/software-factory` were not done (T13); `company
   materialize` is untouched and its tests are green.
-- P6's "swarm summary into the user's own Engram on finish" was not done; the per-run store is wired.
+- P6's "swarm summary into the user's own Engram on finish" was not done; the per-run store is wired. Done later as T18.
 - P0's live tool-event callback was not done as such; per-turn transcripts (#118) cover it: pi steps are
   written as they stream and the dashboard reads them on demand.
 - Added beyond the plan, at the user's request: framework notifications (`notify.on`), `.env`
