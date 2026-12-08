@@ -58,12 +58,22 @@ Delivered as a stack of PRs:
 ## Tasks
 
 - T1 [S5,S13] Move the control file to `$XDG_RUNTIME_DIR/asf/runs/` (0600), CLI reads it there — inline — commit: "feat(swarm): keep the control token outside the run directory" on `feat/swarm-control-runtime` (done)
-- T2 [S2,S3,S6] `company dashboard` server: run discovery, snapshot API via `State.apply`, SSE tail, token cookie — pending — branch `feat/swarm-dashboard`
-- T3 [S7,S11,S12] Read-only views: Runs, Run (tree + detail + timeline), Timeline; i18n EN/ES; themes — pending
-- T4 [S4,S7] Inbox and controls through the control API — pending
-- T5 [S9] Per-turn transcripts with redaction, agent detail panel — pending
-- T6 [S14] Playwright suite (fake backend, both languages) and the real browser-driven swarm run — pending
+- T2 [S2,S3,S6] `company dashboard` server: run discovery, snapshot API via `State.apply`, SSE tail, token cookie — inline — commits 17ccac4, 9df68bb on `feat/swarm-dashboard` (done)
+- T3 [S7,S11,S12] Views: Runs, Run (tree + detail + timeline), Timeline; i18n EN/ES; themes — inline — commits 52a823f, 65ef8b8 (done)
+- T4 [S4,S7] Inbox and controls through the control API — inline — commits 9df68bb, 52a823f (done)
+- T5 [S9] Per-turn transcripts with redaction, agent detail panel — inline — commits fdc13b1, 60f0040 (done)
+- T6 [S14] Playwright suite (fake backend, both languages) and the real browser-driven swarm run — inline — commit 2d9e75f + evidence L5 (done)
 - T7 Sandbox for agents (residual risk of S5) — pending, separate task
+
+Deviations and decisions taken while building:
+- The transcript reference is the deterministic path `<run>/turns/<task>-<turn>.jsonl` (task and turn
+  are in `turn.started`), not a new field in the event: the runner, not the kernel, writes the file.
+- The fake backend for Playwright (`dashboard/e2e/fakeswarm`) runs the real dashboard server over real
+  `core/swarm` kernels with scripted agents, rather than a fake HTTP API.
+- `company swarm run` prints the run's dashboard link from `$XDG_RUNTIME_DIR/asf/dashboard.json`, which
+  holds the address and pid only, never the token.
+- Not done: OTel (S8, by decision), launching/resuming from the UI (S8), a real chat (S4), the sandbox
+  (T7). Transcripts are recorded for pi and claude; opencode does not report steps.
 
 ## Log
 
@@ -82,3 +92,18 @@ Delivered as a stack of PRs:
   and pid; `<run>/control.json` did not exist; `grep -rlF <token>` over the run directory found 0 files;
   `company swarm status` and `approve` worked through the new file; after the swarm finished the file was
   gone and `status` answered "no swarm is running". `go vet ./... && go test -race -count=1 ./...` green.
+- L5 (evidence T2–T6, real run `.swarm/runs/final`, pi + Haiku 4.5, $0.19, 2m18s active): a Playwright
+  driver (`.swarm/evidence/real-run.mjs`, not in git; locale es-AR) signed in with the printed token, then
+  only through the browser: saw the 2-task plan in the inbox, rejected it with a reason, approved the
+  3-task re-plan, paused (banner "Pausado por el operador") and resumed, noted t3, messaged the
+  coordinator, extended the budget by $1 when the $0.12 cost gate closed ($0.17 spent), and watched the
+  run finish `done`; then read t3's turn transcript (20 entries: text, tool_call, tool_result) and opened
+  the page in en-US/dark. The event log confirms each action (plan.rejected with the reason, operator
+  pause/resume, 2 note.injected from operator, budget.extended +1, swarm.finished done). No browser
+  errors. The deliverable passes its own 29 unit tests. No control.json in the run dir; the value of a
+  credential-named variable of this shell appears in 0 run files; 14 masks in the transcripts.
+  Two defects found by this run and fixed with regression tests: a second click on the selected task hid
+  its detail (65ef8b8); `PWD` was treated as a secret and blanked every path (60f0040).
+  Screenshots: `.swarm/evidence/0*.png`. Playwright suite: 11 specs x 2 languages, 22 passed.
+- L6 (user, during the run): "no puedo ver el dashboard cuando vos lo tenes tomado? solo acepta 1 tab a la
+  vez?" — it accepts any number of tabs and browsers; it needs the URL with the token printed at start.
