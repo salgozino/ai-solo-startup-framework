@@ -18,6 +18,9 @@ type SwarmConfig struct {
 	Tenant string
 	// Library is the absolute path of the role library directory.
 	Library string
+	// Skills is the absolute path of the skills directory (<name>/SKILL.md each) that roles
+	// reference by name, or "" when swarm.yaml has no skills:.
+	Skills string
 	// RootRole is the library role that coordinates the swarm.
 	RootRole string
 	// Tiers maps a role's tier to the provider and model that run it.
@@ -103,6 +106,7 @@ func LoadSwarm(path string) (*SwarmConfig, error) {
 	var raw struct {
 		Tenant   string               `yaml:"tenant"`
 		Library  string               `yaml:"library"`
+		Skills   string               `yaml:"skills"`
 		RootRole string               `yaml:"root_role"`
 		Tiers    map[string]SwarmTier `yaml:"tiers"`
 		Limits   struct {
@@ -154,6 +158,18 @@ func LoadSwarm(path string) (*SwarmConfig, error) {
 	}
 	if st, err := os.Stat(cfg.Library); err != nil || !st.IsDir() {
 		return fail("library: %s is not a directory", cfg.Library)
+	}
+	if raw.Skills != "" {
+		skills := raw.Skills
+		if !filepath.IsAbs(skills) {
+			skills = filepath.Join(basedir, skills)
+		}
+		if cfg.Skills, err = filepath.Abs(skills); err != nil {
+			return fail("skills: %v", err)
+		}
+		if st, err := os.Stat(cfg.Skills); err != nil || !st.IsDir() {
+			return fail("skills: %s is not a directory", cfg.Skills)
+		}
 	}
 	if cfg.RootRole == "" {
 		cfg.RootRole = DefaultSwarmRootRole

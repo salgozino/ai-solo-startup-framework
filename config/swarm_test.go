@@ -175,3 +175,28 @@ func TestLoadSwarm_MemorySummary(t *testing.T) {
 		t.Errorf("memory.summary: maybe accepted")
 	}
 }
+
+func TestLoadSwarm_SkillsDir(t *testing.T) {
+	path := writeSwarm(t, minimalSwarm)
+	cfg, err := LoadSwarm(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Skills != "" {
+		t.Errorf("skills is optional, got %q", cfg.Skills)
+	}
+	path = writeSwarm(t, minimalSwarm+"skills: skills\n")
+	if err := os.MkdirAll(filepath.Join(filepath.Dir(path), "skills"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = LoadSwarm(path); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Skills != filepath.Join(filepath.Dir(path), "skills") {
+		t.Errorf("skills = %q, want it resolved against swarm.yaml", cfg.Skills)
+	}
+	path = writeSwarm(t, minimalSwarm+"skills: nope\n")
+	if _, err := LoadSwarm(path); err == nil || !strings.Contains(err.Error(), "skills: ") || !strings.Contains(err.Error(), "is not a directory") {
+		t.Errorf("a missing skills dir: err = %v", err)
+	}
+}

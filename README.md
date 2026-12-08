@@ -34,8 +34,16 @@ go build ./cmd/company
   can delegate: it creates its own tasks and is resumed with their results.
 - **The library is the team.** Every `agents/<role>.md` is a role: frontmatter (`name`,
   `description`, `tier`, `can_delegate`, `reviewer`, `allowed_actions`, `mcp_servers`,
-  `max_turns`) plus the system prompt as the body. `swarm.yaml` keeps only what is global:
+  `max_turns`, `env`, `skills`) plus the system prompt as the body. `swarm.yaml` keeps only what is global:
   tiers (tier → provider and model), limits, workspace, memory, gateways, risk policy.
+- **Skills keep roles short.** A role's prompt says how it works; what it knows can live in
+  skills: [Agent Skills](https://agentskills.io/specification) directories (`<name>/SKILL.md`)
+  under the directory that `skills:` names in `swarm.yaml`, shared by every role that lists them
+  (`skills: [secure-coding-web]`). The framework never inlines a skill. It adds each one's
+  name, description and path to the role's system prompt, mounts its directory read-only for
+  that role only, and the agent reads it when its task calls for it. This works the same on
+  pi, claude-code (passed as `--add-dir`) and opencode. A missing or invalid skill stops the
+  swarm at start.
 - **One event log.** `<run>/events.jsonl` is the source of truth; `status`, `events` and the
   dashboard are projections of it, and `company swarm resume` replays it after a crash
   or Ctrl-C without redoing finished work.

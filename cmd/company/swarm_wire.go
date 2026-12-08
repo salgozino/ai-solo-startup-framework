@@ -184,6 +184,9 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 	if err != nil {
 		return nil, err
 	}
+	if err := swarm.ResolveSkills(lib, cfg.Skills); err != nil {
+		return nil, err
+	}
 	if _, ok := lib[cfg.RootRole]; !ok {
 		return nil, fmt.Errorf("swarm: root_role %q has no %s.md in the library %s", cfg.RootRole, cfg.RootRole, cfg.Library)
 	}
@@ -278,9 +281,10 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 			providers[role.Name] = opts.providerFor(role, board.get)
 			continue
 		}
-		// Providers get the prompt body only: the frontmatter is configuration, not prompt.
+		// Providers get the prompt body and its skills by reference: the frontmatter is
+		// configuration, not prompt.
 		promptPath := filepath.Join(runDir, "prompts", role.Name+".md")
-		if err := os.WriteFile(promptPath, []byte(role.Prompt+"\n"), 0o600); err != nil {
+		if err := os.WriteFile(promptPath, []byte(role.SystemPrompt()), 0o600); err != nil {
 			return nil, fmt.Errorf("swarm: prompt file: %w", err)
 		}
 		tier := cfg.Tiers[role.Tier]
@@ -308,7 +312,7 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 			prov = claudecode.New("claude", claudecode.Options{
 				MCPRegistry: &claudeRegistryMinter{reg: mcpSrv.Registry()}, MCPServerAddr: mcpSrv.Addr(), Tenant: cfg.Tenant,
 				AgentName: role.Name, PolicyActionKinds: kinds, MCPHealthCheck: mcpSrv.Err,
-				BuiltinTools: claudeBuiltins(role),
+				BuiltinTools: claudeBuiltins(role), AddDirs: skillDirs(role),
 			}, tier.Model, promptPath)
 		case "opencode":
 			prov = opencode.New("opencode", opencode.Options{
@@ -415,6 +419,16 @@ func piBuiltins(role *swarm.Role) []string {
 		return []string{"read", "bash"}
 	}
 	return nil // all four
+}
+
+// skillDirs are the directories of the role's skills, which the agent reads outside its
+// working directory.
+func skillDirs(role *swarm.Role) []string {
+	var dirs []string
+	for _, s := range role.Skills {
+		dirs = append(dirs, s.Dir)
+	}
+	return dirs
 }
 
 func sortedLibrary(lib map[string]*swarm.Role) []*swarm.Role {
