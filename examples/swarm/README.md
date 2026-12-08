@@ -44,6 +44,33 @@ result: /…/.swarm/runs/20261207-101500/workspace/repo
 
 `--yes` skips the plan approval. `--goal-file FILE` reads a long goal from a file.
 
+## Work on an existing repository
+
+By default a swarm starts in an empty repository. To change code you already have, start it from
+a copy of your repository:
+
+```bash
+./company swarm run examples/swarm/swarm.yaml --repo ~/code/my-app \
+  --goal "Add a --json flag to the export command, with tests."
+# --ref v1.2 starts from a branch, tag or commit instead of HEAD
+# --branch fix/export-crash fixes the delivery branch's name yourself
+```
+
+- The workspace is a local clone of the repository at `--ref` (default `HEAD`). Uncommitted
+  changes are not copied: the run warns you, and the swarm only sees what is committed.
+- The coordinator is told the workspace already holds your code, sees its file list, and names the
+  branch the result will be delivered on (`feat/<slug>` or `fix/<slug>`). You see that name with the
+  plan, before approving it. `--branch` overrides it.
+- When the run ends **done**, the result is copied into your repository as a **local branch** with
+  the swarm's full history. Your checked-out branch, working tree and remotes are not touched, and
+  nothing is pushed: review it with `git log feat/<slug>` and open the PR yourself. A name that is
+  taken gets `-2`, `-3`...
+- A run that ends failed or canceled is not delivered on its own. To keep what exists anyway:
+  `./company swarm deliver --run .swarm/runs/<name> [--branch fix/partial]`.
+- The clone has no remote, so no agent can push to your repository. Agents are told to stay inside
+  their workspace, but they run as your user with a shell: that is a rule, not a sandbox.
+- `--repo` needs `workspace: git` (the default).
+
 ## While it runs
 
 ### From the browser
