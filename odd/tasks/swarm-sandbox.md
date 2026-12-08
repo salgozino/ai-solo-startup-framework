@@ -1,5 +1,7 @@
 # Sandbox the swarm's agents (T7)
 
+Merged 2026-12-08 as PR #120 (93aaa29).
+
 Agents run as the user with a shell, so today they can read and write anything the user can: other
 repositories, `~/.ssh`, the run's event log and control file, the source repository of a seeded run.
 This confines every provider CLI turn to its own folder with bubblewrap. Branch: `feat/swarm-sandbox`.

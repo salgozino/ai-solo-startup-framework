@@ -1,8 +1,10 @@
 # Swarm migration: from a company of fixed agents to goal-driven swarms (50+ agents)
 
-Status: **P0–P6 implemented on `feat/swarm` (worktree `.worktrees/swarm`), validated against real
-models; the CLI is usable. PR #116 is open with CI green, not merged. The dashboard (P7) is next and
-still to be designed with the user.**
+Status (closed for this cycle, 2026-12-08): **P0–P7 implemented and merged to master**, validated
+against real models: the engine and CLI (#116), the control file outside the run dir (#117), the
+dashboard (#118), seeding from an existing repository (#119), the agent sandbox (#120) and review scope
+(#121). Open: P8 federation and P9 retiring the company path (T12, T13), and the follow-ups listed
+under "Tasks".
 Spike (design validation, throwaway): branch `spike/swarm`, commit `da94266`, evidence under
 `cmd/swarmspike/evidence/` there. Implementation evidence: "Implementation runs" below.
 
@@ -304,6 +306,10 @@ scripted providers with real git worktrees (`cmd/company/swarm_test.go`).
 
 ### To review next session: a swarm cannot work on an existing repository
 
+**Resolved 2026-12-07** by T10d (`odd/tasks/swarm-seed-repo.md`, PR #119): `swarm run --repo` starts
+from a clone of an existing repository and delivers a local branch; since #120 agents cannot reach the
+real project by absolute path either. The analysis below is kept as it was written.
+
 Raised by the user after their first own run (2026-12-07, run `20261207-141253`): "lo de la
 limitacion me preocupa un poco, anotalo para que lo revisemos en otra sesion".
 
@@ -344,14 +350,14 @@ wired and unit-tested and was never run; treat it as untested until that decisio
 Known limits, measured, not hypotheses:
 
 - A coordinator asked to notify did so in 3 of 4 real runs (v1 did not). That is why the framework
-  now sends the notifications itself (`notify.on`); the agent's own `telegram_send` is still in the
-  risk policy and the user intends to revisit it.
+  now sends the notifications itself (`notify.on`). Since 2026-12-08 the example library grants no
+  agent action at all (see T17).
 - If the `company` process is killed during a claude turn, that turn's cost is lost: claude reports
   cost only in its last line and nobody is left to read it.
 - On every provider, a model call in flight at the moment of a kill is never reported.
 - Orphan reaping needs `/proc`; outside Linux orphans are left alone.
 - Scale with real models was run to 53 agents, not beyond.
-- OTel export and the dashboard (P7) are not built, by decision.
+- OTel export is not built, by decision. The dashboard (P7) was built afterwards (T11).
 
 ## Tasks
 
@@ -366,19 +372,28 @@ Known limits, measured, not hypotheses:
 - T9 [P3,P6] `examples/swarm` library, Engram wiring — inline — commit: "feat(examples): a starter swarm" (done)
 - T10 Fixes from the real runs (defects 1–8) — inline — commits d8ee89f and the six `fix(...)`/`feat(pi)` commits after it (done)
 - T10b Framework notifications (`notify.on`), `.env` loading, exact cost, wall clock, orphan reaping, Telegram token scrub — inline — commits 8b1d3eb..d0f42c1 (done)
-- T10d Seed a swarm from an existing repository — designed with the user on 2026-12-07, tracked in `odd/tasks/swarm-seed-repo.md`
-- T11 [P7] Dashboard — designed with the user on 2026-12-07, tracked in `odd/tasks/swarm-dashboard.md`
-- T12 [P8] Federation — pending
-- T13 [P9] Retire the per-agent company path; port `examples/software-factory` to a swarm template — pending
-- T10c Graceful control API stop, coordinator tier, provider notes, usage guide — inline — commits 58a16ac..HEAD (done)
-- T14 Open a PR for `feat/swarm` — PR #116, open, CI green (done)
+- T10c Graceful control API stop, coordinator tier, provider notes, usage guide — inline — commits 58a16ac..f2b29d4 (done)
+- T10d Seed a swarm from an existing repository — `odd/tasks/swarm-seed-repo.md` — PR #119, merged 12e2ba4 (done)
+- T11 [P7] Dashboard — `odd/tasks/swarm-dashboard.md` — PRs #117 (control file) and #118, merged (done)
+- T12 [P8] Federation — pending (later phase)
+- T13 [P9] Retire the per-agent company path (per-agent listeners, `PeerDirectory`, JSON stores, the old
+  `ui/`); port `examples/software-factory` to a swarm template; rewrite AGENTS.md for the swarm — pending
+- T14 PR for `feat/swarm` — PR #116, merged ace6258 (done)
+- T15 Sandbox every agent turn (bubblewrap) — `odd/tasks/swarm-sandbox.md` — PR #120, merged 93aaa29 (done)
+- T16 Scope reviews to the task's brief — `odd/tasks/review-scope.md` — PR #121, merged 1cfc030 (done)
+- T17 Remove `telegram_send` from the agents of the example library (the framework notifies) — inline — branch `chore/close-out` (done). Real run (pi + Haiku, $0.05) with a goal that asked to notify the owner: done, no action or approval event, the coordinator never tried to message
+- T18 Swarm summary into the user's own Engram on finish (P6 leftover) — pending
+- T19 Restrict the network of sandboxed agents — pending (separate task by decision)
+- T20 Codex provider — out of scope for now; opencode stays untested as a swarm provider and is refused by the sandbox — pending
+- T21 Dashboard extras: launch and resume runs from the UI, a real chat with the coordinator — pending
 
 Deviations from the plan as written:
 - TDD: tests were written together with each unit, not strictly before it.
 - P3's "company template" and the port of `examples/software-factory` were not done (T13); `company
   materialize` is untouched and its tests are green.
 - P6's "swarm summary into the user's own Engram on finish" was not done; the per-run store is wired.
-- P0's live tool-event callback was not done; it belongs with the dashboard.
+- P0's live tool-event callback was not done as such; per-turn transcripts (#118) cover it: pi steps are
+  written as they stream and the dashboard reads them on demand.
 - Added beyond the plan, at the user's request: framework notifications (`notify.on`), `.env`
   loading, a `coordinator` tier in the example library so the root can run on its own model.
 
@@ -387,7 +402,9 @@ Decisions taken after the plan (2026-12-07):
   page showed no extra charge for it, and it reports cost, which the bridge does not.
 - The Codex login is pi's `openai` provider (`openai-codex` is legacy since pi 0.99.0).
 - The agent-requested `telegram_send` stays in the risk policy for now; the user expects to
-  remove it later, since the framework sends the notifications that matter.
+  remove it later, since the framework sends the notifications that matter. **Done 2026-12-08 (T17)**:
+  the example coordinator no longer has it and the example `risk_policy` is empty; the action mechanism
+  (allowed_actions, risk policy, verdict) stays for actions an owner chooses to grant.
 
 ## Log
 
@@ -408,3 +425,5 @@ Decisions taken after the plan (2026-12-07):
   pierde permisos de escritura".
 - L7 (verification): `go vet ./... && go test -race -count=1 ./...` green on `feat/swarm`. claude 2.1.330.
   Real runs cost about $3.3 of Haiku usage on top of the spike's $2.45.
+- L8 (user, 2026-12-08): "hace la limpieza menor en odd, y saquemos lo de telegram_send de los agentes" —
+  T17 and this close-out pass (task statuses, resolved sections marked as such).

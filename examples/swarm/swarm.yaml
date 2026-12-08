@@ -55,11 +55,12 @@ memory:
 #   cheap: {provider: pi, model: ..., extensions: [~/.pi/agent/extensions/pi-redact]}
 #   sandbox: {read: [~/.config/pi-redact]}
 
-# What each action costs in risk. WHO may ask for it is declared by the roles
-# (allowed_actions in agents/<role>.md). An action that is not listed here is denied.
-risk_policy:
-  telegram_send:
-    risk: risky           # risky = waits for `company swarm verdict <task> approve|reject`
+# Actions with external effects an agent may ask for, and what each costs in risk. WHO may ask is
+# declared by the roles (allowed_actions in agents/<role>.md); an action not listed here is denied.
+# This library grants none: agents do not message you, the framework does (notify.on below).
+# risk_policy:
+#   <action>:
+#     risk: risky         # risky = waits for `company swarm verdict <task> approve|reject`
 
 # gateways:
 #   telegram:

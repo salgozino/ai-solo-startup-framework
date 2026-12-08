@@ -1,5 +1,7 @@
 # Seed a swarm from an existing repository (T10d)
 
+Merged 2026-12-07 as PR #119 (12e2ba4).
+
 Until now a swarm always started in an empty repository, so goals like "add a feature to this app"
 could not be done (seen in the user's first run). This lets a run start from a copy of an existing
 repository and delivers the result back to it as a local branch. Branch: `feat/swarm-seed-repo`.

@@ -70,8 +70,9 @@ the gateway, with the command to run when a decision is waiting:
 | `task_failed` | one task failed (the swarm goes on) |
 
 No agent decides these, the text is built by code, and the risk policy does not apply. Each one
-is logged as `notify.sent` or `notify.failed`. An agent can still ask for `telegram_send` on its
-own; that request goes through the risk policy as before.
+is logged as `notify.sent` or `notify.failed`. Agents do not message you: the example library grants
+no action. The mechanism stays for actions you choose to grant (`allowed_actions` on a role plus an
+entry in `risk_policy`; a risky one waits for your verdict).
 
 **Steering**: `pause` / `unpause`, `kill <task>` (cancels everything below it),
 `note <task> "<text>"` and `broadcast "<text>"` (read at the task's next turn). Run

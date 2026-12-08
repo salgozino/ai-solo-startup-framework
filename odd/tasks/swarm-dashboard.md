@@ -4,7 +4,7 @@ A web dashboard for swarms (P7 of `swarm-migration.md`, task T11), built into th
 binary as the CLI. One long-lived `company dashboard` process shows every run, live or finished, and
 lets the operator act on live ones without touching the CLI.
 
-Delivered as a stack of PRs:
+Merged 2026-12-07: #117 (control file) and #118 (dashboard), stacked on #116. Delivered as a stack of PRs:
 `#116 feat/swarm` → `feat/swarm-control-runtime` (control file out of the run dir) → `feat/swarm-dashboard`.
 
 ## Specs (grilling with the user, 2026-12-07)
@@ -63,7 +63,8 @@ Delivered as a stack of PRs:
 - T4 [S4,S7] Inbox and controls through the control API — inline — commits 9df68bb, 52a823f (done)
 - T5 [S9] Per-turn transcripts with redaction, agent detail panel — inline — commits fdc13b1, 60f0040 (done)
 - T6 [S14] Playwright suite (fake backend, both languages) and the real browser-driven swarm run — inline — commit 2d9e75f + evidence L5 (done)
-- T7 Sandbox for agents (residual risk of S5) — pending, separate task
+- T7 Sandbox for agents (residual risk of S5) — done in `odd/tasks/swarm-sandbox.md`, PR #120 (with the sandbox on,
+  agents cannot see the control file's directory at all)
 
 Deviations and decisions taken while building:
 - The transcript reference is the deterministic path `<run>/turns/<task>-<turn>.jsonl` (task and turn
