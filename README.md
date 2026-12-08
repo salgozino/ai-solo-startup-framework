@@ -92,15 +92,18 @@ own; that request goes through the risk policy as before.
   (recorded in `<run>/pids`). The check that a recorded pid is still ours needs `/proc`, so
   outside Linux orphans are left alone.
 - `memory.engram` and per-role `mcp_servers` work with the pi provider only.
+- Every agent turn runs in a bubblewrap sandbox that sees only its own task folder, a private
+  `/tmp` and a fake `$HOME` (details and limits: [examples/swarm/README.md](examples/swarm/README.md#the-sandbox)).
+  The network is not restricted.
 - The dashboard (`company dashboard`) listens on loopback only unless `--allow-remote`, and
   signs the browser in with a token printed at start (kept in an HttpOnly cookie). Turn
   transcripts are masked for secrets before they are written, but masking is a safety net:
   a credential in an unusual shape can still show.
 - The control API listens on loopback with a per-run token. The token is kept outside the run
   directory, where the agents work: `$XDG_RUNTIME_DIR/asf/runs/<hash of the run path>.json`
-  (0600, directory 0700; `<tmp>/asf-<uid>/runs` without `$XDG_RUNTIME_DIR`). The agents still
-  run as your Linux user with a shell, so they could find that file if they went looking: this
-  keeps the token off their path, it is not a sandbox.
+  (0600, directory 0700; `<tmp>/asf-<uid>/runs` without `$XDG_RUNTIME_DIR`). With the sandbox on
+  (the default) agents cannot see that directory at all; with `sandbox: off` they run as your
+  Linux user and could find it.
 - opencode as a swarm provider is out of scope for now: it is wired, but was never run.
 - Gateway credentials are read from the environment or from a `.env` in the working directory
   or next to `swarm.yaml` (the environment wins; only variable names are printed). Once the
