@@ -21,6 +21,7 @@ go build ./cmd/company
 # in another terminal, from the same directory:
 ./company swarm status          # task tree, gate, budget
 ./company swarm approve         # or: reject "<reason>"
+./company dashboard --open      # or watch and steer every run from the browser
 ```
 
 **How it works**
@@ -33,8 +34,8 @@ go build ./cmd/company
   `description`, `tier`, `can_delegate`, `reviewer`, `allowed_actions`, `mcp_servers`,
   `max_turns`) plus the system prompt as the body. `swarm.yaml` keeps only what is global:
   tiers (tier → provider and model), limits, workspace, memory, gateways, risk policy.
-- **One event log.** `<run>/events.jsonl` is the source of truth; `status`, `events` and a
-  future dashboard are projections of it, and `company swarm resume` replays it after a crash
+- **One event log.** `<run>/events.jsonl` is the source of truth; `status`, `events` and the
+  dashboard are projections of it, and `company swarm resume` replays it after a crash
   or Ctrl-C without redoing finished work.
 - **Git worktree per task.** A task works on its own branch, created from its parent's; only
   the paths it owns are committed (the rest is reverted and reported to its parent) and
@@ -89,7 +90,10 @@ own; that request goes through the risk policy as before.
   (recorded in `<run>/pids`). The check that a recorded pid is still ours needs `/proc`, so
   outside Linux orphans are left alone.
 - `memory.engram` and per-role `mcp_servers` work with the pi provider only.
-- No dashboard yet: the CLI and the control API (`transport/swarmapi`) are the interface.
+- The dashboard (`company dashboard`) listens on loopback only unless `--allow-remote`, and
+  signs the browser in with a token printed at start (kept in an HttpOnly cookie). Turn
+  transcripts are masked for secrets before they are written, but masking is a safety net:
+  a credential in an unusual shape can still show.
 - The control API listens on loopback with a per-run token. The token is kept outside the run
   directory, where the agents work: `$XDG_RUNTIME_DIR/asf/runs/<hash of the run path>.json`
   (0600, directory 0700; `<tmp>/asf-<uid>/runs` without `$XDG_RUNTIME_DIR`). The agents still

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Swarm dashboard</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:,">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#/" data-i18n="brand">Swarm dashboard</a>
+    <nav>
+      <a href="#/" data-testid="nav-runs" data-i18n="nav.runs">Runs</a>
+      <a href="#/inbox" data-testid="nav-inbox"><span data-i18n="nav.inbox">Inbox</span> <span class="badge" data-testid="inbox-badge" hidden></span></a>
+    </nav>
+    <div class="lang" role="group" aria-label="Language">
+      <button type="button" data-lang="en" data-testid="lang-en">EN</button>
+      <button type="button" data-lang="es" data-testid="lang-es">ES</button>
+    </div>
+  </header>
+  <main id="app" aria-live="polite"></main>
+  <div id="toast" role="status" data-testid="toast" hidden></div>
+</body>
+</html>

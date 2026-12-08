@@ -365,6 +365,11 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 	// Wait for exit. exec.CommandContext sends SIGKILL when ctx is done (threat-matrix case b).
 	waitErr := cmd.Wait()
 	stopKill() // the group is gone: the delayed kill must not fire on a recycled id
+	// The turn's steps, for the transcript (display only). claude's stream is read after the
+	// process ends, so they arrive together; a killed or failed turn still reports its own.
+	for _, e := range parseTranscript(buf.Bytes()) {
+		port.ObserveTranscript(ctx, e)
+	}
 
 	// Prioritise context cancellation: if ctx is done the kill error is expected.
 	// Error returns below keep whatever usage the CLI had reported before it stopped.
