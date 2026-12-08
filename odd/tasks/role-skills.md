@@ -30,11 +30,11 @@ Domain knowledge changes with the goal and is shared across roles: secure-coding
 ## Tasks
 
 - T1 [S1, S3, S4] core/swarm: `skills:` in the role frontmatter, skill resolution and the prompt section —
-  inline — commit "feat(swarm): let a role declare skills by reference"
+  inline — commit "feat(swarm): let a role declare skills by reference" (done)
 - T2 [S2, S5, S6] config `skills:`, wiring, claude `--add-dir`, sandbox mount — inline — commit
-  "feat(swarm): wire role skills through config, sandbox and claude"
-- T3 Docs (README Swarms, examples/swarm comment) — inline — in T2's commit or a separate docs commit
-- T4 Validation: a real run in which an agent reads a declared skill (pi, and claude if available)
+  "feat(swarm): wire role skills through config, sandbox and claude" (done)
+- T3 Docs (README Swarms, examples/swarm comment) — inline — in T2's commit (done)
+- T4 Validation: a real run in which an agent reads a declared skill (pi, and claude if available) — evidence L3 (done; opencode unverified, not installed)
 
 ## Log
 
@@ -45,3 +45,16 @@ Domain knowledge changes with the goal and is shared across roles: secure-coding
 - L2 (research): claude docs (code.claude.com/docs/en/permissions): reads need no approval "within the
   working directory and additional directories". opencode docs (opencode.ai/docs/permissions): "The
   default policy allows `external_directory`". pi has no permission layer, so only bwrap limits it.
+- L3 (evidence, real runs, 2026-12-08, sandbox on): a minimal swarm (coordinator + `writer` with
+  `skills: [house-style]`). The skill's description says "Read it before writing any file" and its body
+  requires a canary last line, so the canary appears only if the agent read SKILL.md. Goal: "Create
+  hello.txt with a two-line greeting". Counted from the `read` tool calls in `turns/t1-*.jsonl`:
+  - pi + anthropic/claude-haiku-4-5: read the skill in 2 of 4 runs. The other 2 wrote the file directly.
+  - pi + anthropic/claude-haiku-5-5: read it in 3 of 3 runs. In 1 of them the canary is missing because
+    the coordinator's brief said "exactly two lines" and the writer gave the brief precedence over the
+    skill.
+  - claude-code + claude-haiku-4-5: read it in 3 of 3 runs, through the sandbox and `--add-dir`.
+  - opencode: unverified (CLI not installed; the sandbox does not support it either).
+  About $0.03 per run. Takeaway: delivery by reference works on every provider tested. Whether the agent
+  reads the skill depends on the model, and the weakest tier skips it half the time. That is the risk
+  option C accepts. If it matters, revisit option A or use a stronger tier for roles with skills.
