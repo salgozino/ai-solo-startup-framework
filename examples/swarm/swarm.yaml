@@ -49,6 +49,11 @@ memory:
 #   write: [~/swarm-output]
 #   env: [OPENAI_API_KEY]
 # sandbox: off            # agents run unconfined, as you
+#
+# pi agents run without your own pi extensions. To mask secrets the agents read in the workspace
+# before the model sees them, name a redaction extension in each pi tier and let it read its config:
+#   cheap: {provider: pi, model: ..., extensions: [~/.pi/agent/extensions/pi-redact]}
+#   sandbox: {read: [~/.config/pi-redact]}
 
 # What each action costs in risk. WHO may ask for it is declared by the roles
 # (allowed_actions in agents/<role>.md). An action that is not listed here is denied.

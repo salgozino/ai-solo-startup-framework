@@ -212,6 +212,22 @@ sandbox:
 A role can also pass variables with `env: [NAME]` in its frontmatter; its `mcp_servers` commands are
 mounted automatically. `sandbox: off` runs agents unconfined, as you, and says so at every start.
 
+**Secrets inside the workspace.** The sandbox decides what an agent can reach, not what it reads
+there: a credential in a file of the workspace (a config file of a `--repo` run) reaches the model as
+text. pi agents run without your own pi extensions (`-ne`), so a redaction extension must be named
+explicitly. With a `tool_result` redaction extension such as `pi-redact`, the model and the
+transcripts only see `<REDACTED:...>`:
+
+```yaml
+tiers:
+  cheap: {provider: pi, model: anthropic/claude-haiku-4-5, extensions: [~/.pi/agent/extensions/pi-redact]}
+sandbox:
+  read: [~/.config/pi-redact]   # its known-secret hashes (hashes, not secrets)
+```
+
+The framework also masks transcripts on its own (credential shapes, credential-named variables), but
+that happens after the model already saw the text.
+
 **Limits.** The network is not restricted (the agents need the model API and the framework's local
 MCP endpoint). The sandbox supports the pi and claude providers; opencode needs `sandbox: off`. The
 names of the directories on the way to a mounted folder are visible (`ls` of a parent shows the

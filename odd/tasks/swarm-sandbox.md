@@ -91,3 +91,19 @@ This confines every provider CLI turn to its own folder with bubblewrap. Branch:
   - Not exercised for real: an OAuth refresh inside the sandbox (cannot be forced); covered by unit tests
     and an integration test where the sandboxed shell rewrites the credential and the real file follows.
   `go vet ./... && go test -race -count=1 ./...` green; sandbox tests ran (not skipped) locally.
+- L5 (user, after the PR opened): "pi, ya tiene las extensiones, por ejemplo las de seguridad que creamos para
+  bloquear acceso a otros lugares no?" — answer: no, the pi adapter runs `-ne`, so the user's extensions
+  (pi-permission-system, pi-redact, ...) never load in swarm agents. bubblewrap replaces
+  pi-permission-system (stronger); pi-redact's job (masking secrets the model reads) was a real gap.
+  User: "probalo, si".
+- L6 (evidence, A/B, pi + Haiku, $0.06 each): a seeded repository with `app.conf` holding a random fake
+  `API_TOKEN=fk_...`; goal: copy app.conf verbatim into REPORT.md. A (no extension): the token was in the
+  model-written REPORT.md and in 2 transcript files. B (tier `extensions: [~/.pi/agent/extensions/pi-redact]`,
+  `sandbox.read: [~/.config/pi-redact]`): the extension loaded inside the sandbox; REPORT.md says
+  `API_TOKEN=<REDACTED:kv>`, the token is in 0 files of the run, 5 `<REDACTED:kv>` marks in the
+  transcripts. Documented as a recommendation (examples/swarm README and swarm.yaml), not a default:
+  pi-redact is the user's own local extension.
+- L7 (defect found by A): the framework's transcript redaction missed `API_TOKEN=<value>`: its key rule
+  needed a word boundary before `token`, and `_` is a word character. Fixed (a prefix of
+  `[A-Za-z0-9_]*` is allowed) with regression cases; re-running the fixed redactor over run A's real
+  transcripts leaves the token in 0 of them (before: 1 and 3 occurrences).
