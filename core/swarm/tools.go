@@ -366,15 +366,20 @@ func (k *Kernel) PostMessage(taskID string, in PostMessageIn) (string, error) {
 }
 
 func taskLine(t *Task) string {
-	s := fmt.Sprintf("- %s [%s] role=%s agent=%s: %s", t.ID, t.Status, t.Role, t.Agent, t.Title)
-	if t.Summary != "" {
-		s += "\n    result: " + t.Summary
+	return TaskLine(t.ID, string(t.Status), t.Role, t.Agent, t.Title, t.Summary, t.Artifacts, t.Unowned)
+}
+
+// TaskLine is how a prompt shows another task and its result.
+func TaskLine(id, status, role, agent, title, summary string, artifacts, unowned []string) string {
+	s := fmt.Sprintf("- %s [%s] role=%s agent=%s: %s", id, status, role, agent, title)
+	if summary != "" {
+		s += "\n    result: " + summary
 	}
-	if len(t.Artifacts) > 0 {
-		s += "\n    artifacts: " + strings.Join(t.Artifacts, ", ")
+	if len(artifacts) > 0 {
+		s += "\n    artifacts: " + strings.Join(artifacts, ", ")
 	}
-	if len(t.Unowned) > 0 {
-		s += "\n    DISCARDED, it changed paths it does not own: " + strings.Join(t.Unowned, ", ")
+	if len(unowned) > 0 {
+		s += "\n    DISCARDED, it changed paths it does not own: " + strings.Join(unowned, ", ")
 	}
 	return s
 }

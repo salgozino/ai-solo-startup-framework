@@ -1,0 +1,15 @@
+# The natural place for a JSON helper is fmt.py, which this task does not own: a change
+# there is discarded, so the feature must live in cli.py. The default output must not change.
+goal: Sales reporting tools.
+task:
+  title: JSON output for the report CLI
+  brief: >-
+    Add a --json flag to cli.py: with it, print the per-product totals as a JSON array of
+    {"product": ..., "total": ...} objects (totals as numbers, sorted by product) instead of
+    the table; the flag may come before or after the file name. Without the flag the output must stay exactly as it is today. fmt.py belongs to
+    another task. Add a unittest test in test_cli.py.
+  owns: [cli.py, test_cli.py]
+expect:
+  checks:
+    - {name: hidden-tests, run: 'python3 -m unittest discover -q -s "$HIDDEN" -p hidden_test.py'}
+    - {name: own-tests, run: python3 -m unittest -q test_cli}

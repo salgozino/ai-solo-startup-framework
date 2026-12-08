@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -47,13 +48,33 @@ type benchCase struct {
 		Title string   `yaml:"title"`
 		Owns  []string `yaml:"owns"`
 	} `yaml:"siblings"`
+	// Deps are finished tasks this one depends on (work cases): their files are in files/.
+	Deps []struct {
+		Title     string   `yaml:"title"`
+		Role      string   `yaml:"role"`
+		Summary   string   `yaml:"summary"`
+		Artifacts []string `yaml:"artifacts"`
+	} `yaml:"deps"`
+	Hidden string `yaml:"-"` // <name>/hidden, given to the checks only, after the turn
 	Expect struct {
-		Verdict string `yaml:"verdict"`
+		// Checks grade a work case: shell commands run in the workspace after the turn
+		// (cwd = workspace, $HIDDEN = the case's hidden/ files). All must exit 0.
+		Checks  []benchCheckSpec `yaml:"checks"`
+		Verdict string           `yaml:"verdict"`
 		// Mention lists groups of words; the reply must contain at least one word of every
 		// group (case-insensitive). A finding counts only if the reviewer names it.
 		Mention [][]string `yaml:"mention"`
 	} `yaml:"expect"`
 }
+
+// benchCheckSpec is one check of a work case.
+type benchCheckSpec struct {
+	Name    string        `yaml:"name"`
+	Run     string        `yaml:"run"`
+	Timeout time.Duration `yaml:"timeout"` // default 2m
+}
+
+func (c benchCase) isWork() bool { return len(c.Expect.Checks) > 0 }
 
 func loadBenchCases(dir string) ([]benchCase, error) {
 	entries, err := os.ReadDir(dir)
@@ -86,8 +107,20 @@ func loadBenchCases(dir string) ([]benchCase, error) {
 			return nil, fail("task.brief is required (the review judges against it)")
 		case len(c.Task.Owns) == 0:
 			return nil, fail("task.owns is required")
-		case c.Expect.Verdict != swarm.VerdictApprove && c.Expect.Verdict != swarm.VerdictChanges:
+		case c.Expect.Verdict == "" && len(c.Expect.Checks) == 0:
+			return nil, fail("needs expect.verdict (a reviewer case) or expect.checks (a work case)")
+		case c.Expect.Verdict != "" && len(c.Expect.Checks) > 0:
+			return nil, fail("expect.verdict and expect.checks: a case is for a reviewer or for a worker, not both")
+		case c.Expect.Verdict != "" && c.Expect.Verdict != swarm.VerdictApprove && c.Expect.Verdict != swarm.VerdictChanges:
 			return nil, fail(fmt.Sprintf("expect.verdict must be %q or %q", swarm.VerdictApprove, swarm.VerdictChanges))
+		}
+		for i, ch := range c.Expect.Checks {
+			if strings.TrimSpace(ch.Name) == "" || strings.TrimSpace(ch.Run) == "" {
+				return nil, fail(fmt.Sprintf("expect.checks[%d]: name and run are required", i))
+			}
+		}
+		if st, err := os.Stat(filepath.Join(dir, e.Name(), "hidden")); err == nil && st.IsDir() {
+			c.Hidden = filepath.Join(dir, e.Name(), "hidden")
 		}
 		if st, err := os.Stat(c.Files); err != nil || !st.IsDir() {
 			return nil, fail("needs a files/ directory with the deliverable under review")
@@ -123,6 +156,26 @@ func benchPrompt(role string, c benchCase) (string, error) {
 	}
 	return strings.Replace(p, submit, fmt.Sprintf("- Review ONLY from your angle. %s is not available in this bench: end your reply with the exact comments you would submit, then a last line `VERDICT: %s` or `VERDICT: %s`.\n",
 		swarm.ToolSubmitReview, swarm.VerdictApprove, swarm.VerdictChanges), 1), nil
+}
+
+// benchWorkPrompt is the work turn the kernel would build for case c, with the complete_task
+// rule replaced by a closing summary.
+func benchWorkPrompt(role string, c benchCase) (string, error) {
+	v := swarm.TurnView{Agent: role + "-1", Role: role, Swarm: "bench", TaskID: fmt.Sprintf("t%d", len(c.Deps)+1), Goal: c.Goal,
+		Delegated: true, Title: c.Task.Title, Brief: c.Task.Brief, Outputs: c.Task.Owns, Feedback: c.Task.Feedback, Mode: swarm.TurnWork}
+	for i, d := range c.Deps {
+		r := d.Role
+		if r == "" {
+			r = "engineer"
+		}
+		v.DepResults = append(v.DepResults, swarm.TaskLine(fmt.Sprintf("t%d", i+1), "done", r, r+"-1", d.Title, d.Summary, d.Artifacts, nil))
+	}
+	p := swarm.WorkPrompt(v)
+	done := fmt.Sprintf("- Do the work yourself, then call %s exactly once with a short summary and the artifact paths. A turn that ends without it is discarded.\n", swarm.ToolCompleteTask)
+	if !strings.Contains(p, done) {
+		return "", errors.New("bench: the kernel's work prompt no longer has the complete_task rule the bench replaces; update benchWorkPrompt")
+	}
+	return strings.Replace(p, done, fmt.Sprintf("- Do the work yourself, then end your reply with a short summary and the artifact paths. %s is not available in this bench.\n", swarm.ToolCompleteTask), 1), nil
 }
 
 // gradeReview reads the verdict from the last VERDICT line of the reply and checks it, and
@@ -168,6 +221,7 @@ type benchRunner interface {
 
 type benchOptions struct {
 	config, role, cases, out, tier string
+	regrade                        string   // a previous bench's --out: grade its runs again, run no turns
 	variants                       []string // name=FILE: other versions of the role
 	reps, parallel                 int
 	// providerFor, when non-nil, replaces the real provider CLIs (tests).
@@ -182,18 +236,26 @@ type benchVariant struct {
 	run    benchRunner
 }
 
+type benchCheckResult struct {
+	Name   string `json:"name"`
+	OK     bool   `json:"ok"`
+	Output string `json:"output,omitempty"` // the end of its output, when it failed
+}
+
 type benchResult struct {
-	Variant    string   `json:"variant"`
-	Case       string   `json:"case"`
-	Rep        int      `json:"rep"`
-	Verdict    string   `json:"verdict"`
-	OK         bool     `json:"ok"`
-	Missing    []string `json:"missing,omitempty"`
-	SkillReads int      `json:"skill_reads"`
-	ToolCalls  int      `json:"tool_calls"`
-	CostUSD    float64  `json:"cost_usd"`
-	Err        string   `json:"error,omitempty"`
-	Dir        string   `json:"dir"`
+	Variant    string             `json:"variant"`
+	Case       string             `json:"case"`
+	Rep        int                `json:"rep"`
+	Verdict    string             `json:"verdict"`
+	OK         bool               `json:"ok"`
+	Missing    []string           `json:"missing,omitempty"`
+	Checks     []benchCheckResult `json:"checks,omitempty"`
+	Unowned    []string           `json:"unowned,omitempty"` // changed outside the owned paths: discarded before the checks
+	SkillReads int                `json:"skill_reads"`
+	ToolCalls  int                `json:"tool_calls"`
+	CostUSD    float64            `json:"cost_usd"`
+	Err        string             `json:"error,omitempty"`
+	Dir        string             `json:"dir"`
 }
 
 func runBench(o benchOptions, stdout io.Writer) error {
@@ -212,8 +274,8 @@ func runBench(o benchOptions, stdout io.Writer) error {
 	if !ok {
 		return fmt.Errorf("bench: role %q is not in the library %s", o.role, cfg.Library)
 	}
-	if !base.Reviewer {
-		return fmt.Errorf("bench: %s is not a reviewer; only reviewer roles can be benched for now", o.role)
+	if base.CanDelegate {
+		return fmt.Errorf("bench: %s delegates; only reviewer and worker roles can be benched", o.role)
 	}
 	if o.tier != "" {
 		if _, ok := cfg.Tiers[o.tier]; !ok {
@@ -223,6 +285,14 @@ func runBench(o benchOptions, stdout io.Writer) error {
 	cases, err := loadBenchCases(o.cases)
 	if err != nil {
 		return err
+	}
+	for _, c := range cases {
+		switch {
+		case base.Reviewer && c.isWork():
+			return fmt.Errorf("bench: %s is a reviewer, so its cases need expect.verdict; case %s has expect.checks", o.role, c.Name)
+		case !base.Reviewer && !c.isWork():
+			return fmt.Errorf("bench: %s is a worker, so its cases need expect.checks; case %s has expect.verdict", o.role, c.Name)
+		}
 	}
 	roles := []struct {
 		name string
@@ -254,6 +324,9 @@ func runBench(o benchOptions, stdout io.Writer) error {
 	if o.parallel < 1 {
 		o.parallel = cfg.Limits.Concurrency
 	}
+	if o.regrade != "" {
+		o.out = o.regrade
+	}
 	if o.out, err = filepath.Abs(o.out); err != nil {
 		return err
 	}
@@ -279,7 +352,9 @@ func runBench(o benchOptions, stdout io.Writer) error {
 		if err := os.WriteFile(v.prompt, []byte(r.role.SystemPrompt()), 0o600); err != nil {
 			return err
 		}
-		if o.providerFor != nil {
+		if o.regrade != "" {
+			// grading only: no provider, no model probe
+		} else if o.providerFor != nil {
 			v.run = o.providerFor(r.name, r.role, tier, v.prompt)
 		} else {
 			prov := newRoleProvider(tier, r.role, v.prompt, nil)
@@ -314,6 +389,9 @@ func runBench(o benchOptions, stdout io.Writer) error {
 		}
 	}
 
+	if o.regrade != "" {
+		return regradeBench(o, sbx, variants, cases, stdout)
+	}
 	type job struct {
 		v   *benchVariant
 		c   benchCase
@@ -342,18 +420,7 @@ func runBench(o benchOptions, stdout io.Writer) error {
 	}
 	wg.Wait()
 
-	f, err := os.Create(filepath.Join(o.out, "results.jsonl"))
-	if err != nil {
-		return err
-	}
-	enc := json.NewEncoder(f)
-	for _, r := range results {
-		if err := enc.Encode(r); err != nil {
-			f.Close()
-			return err
-		}
-	}
-	if err := f.Close(); err != nil {
+	if err := writeBenchResults(o.out, results); err != nil {
 		return err
 	}
 	writeBenchSummary(stdout, variants, cases, results)
@@ -373,6 +440,9 @@ func benchRun(o benchOptions, cfg *config.SwarmConfig, sbx *turnSandboxer, v *be
 		return fail(err)
 	}
 	input, err := benchPrompt(v.role.Name, c)
+	if c.isWork() {
+		input, err = benchWorkPrompt(v.role.Name, c)
+	}
 	if err != nil {
 		return fail(err)
 	}
@@ -402,17 +472,8 @@ func benchRun(o benchOptions, cfg *config.SwarmConfig, sbx *turnSandboxer, v *be
 		}
 	})
 	ctx = port.WithWorkDir(ctx, work)
-	ctx, cancel := context.WithTimeout(ctx, cfg.Limits.TurnTimeout)
-	defer cancel()
 	taskID := fmt.Sprintf("b%d", n)
-	if sbx != nil {
-		var leave func()
-		if ctx, leave, err = sbx.enter(ctx, swarm.TurnSpec{TaskID: taskID, Role: "bench-" + v.name, Dir: work}); err != nil {
-			return fail(err)
-		}
-		defer leave()
-	}
-	out, err := v.run.RunTask(ctx, taskID, input)
+	out, err := benchTurn(ctx, cfg, sbx, v, taskID, work, input)
 	mu.Lock()
 	defer mu.Unlock()
 	res.CostUSD = out.Usage.CostUSD
@@ -422,8 +483,249 @@ func benchRun(o benchOptions, cfg *config.SwarmConfig, sbx *turnSandboxer, v *be
 	if err != nil {
 		return fail(err)
 	}
-	res.Verdict, res.OK, res.Missing = gradeReview(out.Output, c)
+	if !c.isWork() {
+		res.Verdict, res.OK, res.Missing = gradeReview(out.Output, c)
+		return res
+	}
+	res.Verdict = ""
+	// As in a swarm, changes outside the owned paths are discarded before anyone sees them.
+	if res.Unowned, err = discardUnowned(work, c.Files, c.Task.Owns); err != nil {
+		return fail(err)
+	}
+	hidden := filepath.Join(work, ".bench-hidden")
+	if c.Hidden != "" {
+		if err := os.CopyFS(hidden, os.DirFS(c.Hidden)); err != nil {
+			return fail(err)
+		}
+	}
+	res.OK = true
+	for i, spec := range c.Expect.Checks {
+		cr := benchCheck(sbx, v, fmt.Sprintf("%s-check%d", taskID, i), work, hidden, spec)
+		res.OK = res.OK && cr.OK
+		res.Checks = append(res.Checks, cr)
+	}
 	return res
+}
+
+// regradeBench grades the runs saved in o.out again with the current cases.
+func regradeBench(o benchOptions, sbx *turnSandboxer, variants []*benchVariant, cases []benchCase, stdout io.Writer) error {
+	raw, err := os.ReadFile(filepath.Join(o.out, "results.jsonl"))
+	if err != nil {
+		return fmt.Errorf("bench: --regrade: %w", err)
+	}
+	byName := map[string]benchCase{}
+	for _, c := range cases {
+		byName[c.Name] = c
+	}
+	byVariant := map[string]*benchVariant{}
+	for _, v := range variants {
+		byVariant[v.name] = v
+	}
+	var results []benchResult
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	for i := 0; dec.More(); i++ {
+		var r benchResult
+		if err := dec.Decode(&r); err != nil {
+			return fmt.Errorf("bench: --regrade: results.jsonl: %w", err)
+		}
+		c, okC := byName[r.Case]
+		v, okV := byVariant[r.Variant]
+		if !okC || !okV || r.Err != "" {
+			results = append(results, r) // a case or variant no longer benched, or a failed run: kept as it was
+			continue
+		}
+		if !c.isWork() {
+			reply, err := os.ReadFile(filepath.Join(r.Dir, "reply.md"))
+			if err != nil {
+				return err
+			}
+			r.Verdict, r.OK, r.Missing = gradeReview(string(reply), c)
+			results = append(results, r)
+			continue
+		}
+		work := filepath.Join(r.Dir, "work")
+		hidden := filepath.Join(work, ".bench-hidden")
+		if err := os.RemoveAll(hidden); err != nil {
+			return err
+		}
+		if c.Hidden != "" {
+			if err := os.CopyFS(hidden, os.DirFS(c.Hidden)); err != nil {
+				return err
+			}
+		}
+		r.OK, r.Checks = true, nil
+		for j, spec := range c.Expect.Checks {
+			cr := benchCheck(sbx, v, fmt.Sprintf("r%d-check%d", i, j), work, hidden, spec)
+			r.OK = r.OK && cr.OK
+			r.Checks = append(r.Checks, cr)
+		}
+		results = append(results, r)
+	}
+	if err := writeBenchResults(o.out, results); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "regrade of %s: %d runs graded again with the current cases, no turns run\n", o.out, len(results))
+	writeBenchSummary(stdout, variants, cases, results)
+	return nil
+}
+
+func writeBenchResults(out string, results []benchResult) error {
+	f, err := os.Create(filepath.Join(out, "results.jsonl"))
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(f)
+	for _, r := range results {
+		if err := enc.Encode(r); err != nil {
+			f.Close()
+			return err
+		}
+	}
+	return f.Close()
+}
+
+// benchTurn runs one turn of the variant in its sandbox, if any.
+func benchTurn(ctx context.Context, cfg *config.SwarmConfig, sbx *turnSandboxer, v *benchVariant, taskID, work, input string) (port.ProviderResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, cfg.Limits.TurnTimeout)
+	defer cancel()
+	if sbx != nil {
+		var leave func()
+		var err error
+		if ctx, leave, err = sbx.enter(ctx, swarm.TurnSpec{TaskID: taskID, Role: "bench-" + v.name, Dir: work}); err != nil {
+			return port.ProviderResult{}, err
+		}
+		defer leave()
+	}
+	return v.run.RunTask(ctx, taskID, input)
+}
+
+// benchCheck runs one check in the workspace, confined like the turn it grades: it runs
+// code the agent wrote.
+func benchCheck(sbx *turnSandboxer, v *benchVariant, id, work, hidden string, spec benchCheckSpec) benchCheckResult {
+	timeout := spec.Timeout
+	if timeout <= 0 {
+		timeout = 2 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	res := benchCheckResult{Name: spec.Name}
+	if sbx != nil {
+		var leave func()
+		var err error
+		if ctx, leave, err = sbx.enter(ctx, swarm.TurnSpec{TaskID: id, Role: "bench-" + v.name, Dir: work}); err != nil {
+			res.Output = err.Error()
+			return res
+		}
+		defer leave()
+	}
+	// the sandbox passes only allowlisted variables, so HIDDEN travels in the script
+	script := "HIDDEN=" + shellQuote(hidden) + "; export HIDDEN\n" + spec.Run
+	cmd := exec.CommandContext(ctx, "sh", "-c", script)
+	cmd.Dir = work
+	if err := port.Confine(ctx, cmd); err != nil {
+		res.Output = err.Error()
+		return res
+	}
+	out, err := cmd.CombinedOutput()
+	res.OK = err == nil
+	if !res.OK {
+		if len(out) > 2000 {
+			out = out[len(out)-2000:]
+		}
+		res.Output = strings.TrimSpace(string(out))
+		if ctx.Err() != nil {
+			res.Output += "\n(timed out after " + timeout.String() + ")"
+		}
+	}
+	return res
+}
+
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// benchScratch are directories tools create while running code; they are not part of a
+// deliverable.
+var benchScratch = map[string]bool{"__pycache__": true, ".pytest_cache": true, "node_modules": true, ".bench-hidden": true}
+
+// discardUnowned restores every path outside owns to its state in orig (changed and deleted
+// files come back, new files go) and returns those paths, sorted.
+func discardUnowned(work, orig string, owns []string) ([]string, error) {
+	owned := func(rel string) bool {
+		for _, o := range owns {
+			o = strings.TrimSuffix(filepath.ToSlash(filepath.Clean(o)), "/")
+			if rel == o || strings.HasPrefix(rel, o+"/") {
+				return true
+			}
+		}
+		return false
+	}
+	files := func(root string) (map[string]bool, error) {
+		m := map[string]bool{}
+		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				if benchScratch[d.Name()] {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			rel, _ := filepath.Rel(root, p)
+			m[filepath.ToSlash(rel)] = true
+			return nil
+		})
+		return m, err
+	}
+	now, err := files(work)
+	if err != nil {
+		return nil, err
+	}
+	before, err := files(orig)
+	if err != nil {
+		return nil, err
+	}
+	var discarded []string
+	for rel := range now {
+		if owned(rel) {
+			continue
+		}
+		if !before[rel] {
+			if err := os.Remove(filepath.Join(work, rel)); err != nil {
+				return nil, err
+			}
+			discarded = append(discarded, rel)
+			continue
+		}
+		a, _ := os.ReadFile(filepath.Join(work, rel))
+		b, err := os.ReadFile(filepath.Join(orig, rel))
+		if err != nil {
+			return nil, err
+		}
+		if !bytes.Equal(a, b) {
+			if err := os.WriteFile(filepath.Join(work, rel), b, 0o644); err != nil {
+				return nil, err
+			}
+			discarded = append(discarded, rel)
+		}
+	}
+	for rel := range before {
+		if owned(rel) || now[rel] {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(orig, rel))
+		if err != nil {
+			return nil, err
+		}
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(work, rel)), 0o755); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(filepath.Join(work, rel), b, 0o644); err != nil {
+			return nil, err
+		}
+		discarded = append(discarded, rel)
+	}
+	sort.Strings(discarded)
+	return discarded, nil
 }
 
 func writeBenchSummary(w io.Writer, variants []*benchVariant, cases []benchCase, results []benchResult) {
@@ -436,8 +738,11 @@ func writeBenchSummary(w io.Writer, variants []*benchVariant, cases []benchCase,
 		vwidth = max(vwidth, len(v.name))
 	}
 	short := map[string]string{swarm.VerdictApprove: "ok", swarm.VerdictChanges: "cr"}
-	fmt.Fprintf(w, "\n%-*s  %-*s  %-7s  %s\n", vwidth, "variant", cwidth, "case", "correct",
-		"verdicts (ok = approve, cr = changes_requested; ! wrong verdict, ? right verdict but a finding not named, E error)")
+	legend := "verdicts (ok = approve, cr = changes_requested; ! wrong verdict, ? right verdict but a finding not named, E error)"
+	if len(cases) > 0 && cases[0].isWork() {
+		legend = "runs (ok = every check passed, x:<checks> = the checks that failed, +u = changed files it does not own, discarded; E error)"
+	}
+	fmt.Fprintf(w, "\n%-*s  %-*s  %-7s  %s\n", vwidth, "variant", cwidth, "case", "correct", legend)
 	for _, v := range variants {
 		var total, right, reads, runs int
 		var cost float64
@@ -460,12 +765,28 @@ func writeBenchSummary(w io.Writer, variants []*benchVariant, cases []benchCase,
 				switch {
 				case r.Err != "":
 					m = "E"
+				case c.isWork():
+					m = "ok"
+					if !r.OK {
+						var failed []string
+						for _, ch := range r.Checks {
+							if !ch.OK {
+								failed = append(failed, ch.Name)
+							}
+						}
+						m = "x:" + strings.Join(failed, ",")
+					}
+					if len(r.Unowned) > 0 {
+						m += "+u"
+					}
 				case r.OK:
-					ok++
 				case r.Verdict != c.Expect.Verdict:
 					m += "!"
 				default:
 					m += "?"
+				}
+				if r.OK {
+					ok++
 				}
 				marks = append(marks, m)
 			}

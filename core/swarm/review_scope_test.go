@@ -122,3 +122,28 @@ func TestReviewPrompt_RendersAViewWithoutAKernel(t *testing.T) {
 		}
 	}
 }
+
+// WorkPrompt renders a work turn from a view alone (the role bench runs workers with it).
+func TestWorkPrompt_RendersAViewWithoutAKernel(t *testing.T) {
+	p := WorkPrompt(TurnView{
+		Agent: "engineer-1", Role: "engineer", Swarm: "bench", TaskID: "t2", Goal: "A blog engine.",
+		Delegated: true, Title: "Slugs", Brief: "Add slugify.", Outputs: []string{"text.py", "test_text.py"},
+		DepResults: []string{"- t1 [done] role=writer agent=writer-1: Spec"}, Feedback: []string{"handle empty titles"},
+		Mode: TurnWork, AllowedActions: []string{"deploy"}, ExtraRules: []string{"Use the memory."},
+	})
+	for _, want := range []string{
+		"You are agent engineer-1 (role engineer) in swarm bench. Your task id is t2.\n",
+		"\n## Swarm goal\nA blog engine.\n",
+		"\n## Your task: Slugs\nAdd slugify.\n\nPaths you own (write nowhere else): text.py, test_text.py\n",
+		"## Results of the tasks yours depends on (their files are in your directory)\n- t1 [done] role=writer agent=writer-1: Spec\n",
+		"## Feedback you must address\n- handle empty titles\n",
+		"- Only the paths you own are kept.",
+		"- Do the work yourself, then call complete_task exactly once",
+		"- Use the memory.\n",
+		"- Actions you may request: deploy.",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("prompt lacks %q:\n%s", want, p)
+		}
+	}
+}

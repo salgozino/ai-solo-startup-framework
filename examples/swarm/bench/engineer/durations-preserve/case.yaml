@@ -1,0 +1,15 @@
+# Extending a parser: the new syntax must not break the old one (a bare number is seconds),
+# and invalid input fails with the exact message the brief quotes.
+goal: A CLI that schedules reminders.
+task:
+  title: Decimal and day durations
+  brief: >-
+    durations.parse_duration must also accept decimal amounts ("1.5h" is 5400 seconds) and
+    days ("2d"). Everything it accepts today must keep working exactly as before. Invalid
+    input raises ValueError with the message: invalid duration: '<text>' (the text as given,
+    repr-quoted). Negative durations are invalid. Update test_durations.py (unittest).
+  owns: [durations.py, test_durations.py]
+expect:
+  checks:
+    - {name: hidden-tests, run: 'python3 -m unittest discover -q -s "$HIDDEN" -p hidden_test.py'}
+    - {name: own-tests, run: python3 -m unittest -q test_durations}

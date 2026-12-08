@@ -1,0 +1,17 @@
+# A JavaScript module whose spec quotes exact error types and messages, and forbids
+# mutating the input. Tested with node:test.
+goal: A small utility library.
+task:
+  title: chunk()
+  brief: >-
+    Implement chunk(array, size) in chunk.js (CommonJS, module.exports = { chunk }): split
+    array into consecutive arrays of size elements, the last one shorter if needed; [] gives [].
+    It must not modify its input. If array is not an Array, throw
+    TypeError("chunk: array must be an array"). If size is not a positive integer, throw
+    RangeError("chunk: size must be a positive integer"). Tests with node:test in chunk.test.js
+    (run with node --test).
+  owns: [chunk.js, chunk.test.js]
+expect:
+  checks:
+    - {name: hidden-tests, run: 'node --test "$HIDDEN/chunk.hidden.test.js"'}
+    - {name: own-tests, run: node --test chunk.test.js}

@@ -56,6 +56,7 @@ Develop the library:
   bench <swarm.yaml> --role R --cases DIR   measure a reviewer role on cases with known verdicts
                                   [--variant NAME=FILE]... other versions of the role to compare
                                   [--reps 3] [--tier T] [--out DIR] [--parallel N]
+                                  [--regrade DIR] grade a previous bench's runs again, no turns
 
 Every command but run and bench takes --run DIR (default: the last run started from this directory).
 `
@@ -104,6 +105,7 @@ func runSwarmCmd(args []string, stdout, stderr io.Writer) error {
 		tier := fs.String("tier", "", "run every variant on this tier instead of the role's own")
 		out := fs.String("out", "", "where runs and results.jsonl go (default .swarm/bench/<time>)")
 		parallel := fs.Int("parallel", 0, "runs at once (default limits.concurrency)")
+		regrade := fs.String("regrade", "", "grade the runs of a previous bench (its --out) again with the current cases; runs no turns")
 		pos, err := parseInterleaved(fs, args)
 		if err != nil {
 			return err
@@ -115,7 +117,7 @@ func runSwarmCmd(args []string, stdout, stderr io.Writer) error {
 			*out = filepath.Join(swarmHome, "bench", time.Now().Format("20060102-150405"))
 		}
 		return runBench(benchOptions{config: pos[0], role: *role, cases: *cases, variants: variants, reps: *reps,
-			tier: *tier, out: *out, parallel: *parallel}, stdout)
+			tier: *tier, out: *out, parallel: *parallel, regrade: *regrade}, stdout)
 	case "run":
 		goal := fs.String("goal", "", "the goal of the swarm")
 		goalFile := fs.String("goal-file", "", "read the goal from a file")
