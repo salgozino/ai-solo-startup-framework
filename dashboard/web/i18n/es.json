@@ -7,7 +7,6 @@
   "error.action": "Rechazado: {msg}",
   "done.action": "Hecho",
   "back": "← Todas las ejecuciones",
-
   "runs.title": "Ejecuciones",
   "runs.empty": "Todavía no hay ejecuciones. Inicia una con `company swarm run <swarm.yaml> --goal \"...\"`.",
   "runs.col.run": "Ejecución",
@@ -18,7 +17,6 @@
   "runs.col.active": "Activo",
   "runs.col.last": "Última actividad",
   "runs.pending": "{n} esperan tu decisión",
-
   "state.running": "en curso",
   "state.paused": "en pausa",
   "state.interrupted": "interrumpida",
@@ -26,7 +24,6 @@
   "outcome.done": "completada",
   "outcome.failed": "fallida",
   "outcome.canceled": "cancelada",
-
   "status.pending": "pendiente",
   "status.running": "en curso",
   "status.waiting": "esperando",
@@ -35,7 +32,6 @@
   "status.done": "completada",
   "status.failed": "fallida",
   "status.canceled": "cancelada",
-
   "gate.plan": "El plan del coordinador espera tu aprobación.",
   "gate.budget.cost": "En pausa: se alcanzó el límite de costo.",
   "gate.budget.wall": "En pausa: se alcanzó el límite de tiempo.",
@@ -45,7 +41,6 @@
   "copy": "Copiar",
   "copied": "Copiado",
   "notlive": "La ejecución no está viva",
-
   "inbox.title": "Bandeja",
   "inbox.empty": "Nada espera tu decisión.",
   "inbox.plan": "Plan de {n} tareas",
@@ -53,24 +48,20 @@
   "inbox.budget": "Presupuesto",
   "inbox.run": "Ejecución {name}",
   "inbox.since": "desde {time}",
-
   "plan.owns": "produce {paths}",
   "plan.after": "después de {deps}",
   "plan.panel": "revisa: {roles}",
   "plan.approve": "Aprobar plan",
   "plan.reject": "Rechazar con motivo",
   "plan.reason": "¿Por qué? El coordinador vuelve a planificar con esta guía.",
-
   "verdict.approve": "Aprobar",
   "verdict.reject": "Rechazar",
-
   "budget.usd": "Sumar USD",
   "budget.wall": "Sumar tiempo (p. ej. 30m)",
   "budget.tasks": "Sumar tareas",
   "budget.extend": "Ampliar presupuesto",
   "budget.wrapup": "Cerrar con lo que hay",
   "budget.wrapup.confirm": "¿Cancelar todas las tareas que no empezaron para que el swarm cierre con lo que existe?",
-
   "run.goal": "Objetivo",
   "run.cost": "Costo",
   "run.active": "Tiempo activo",
@@ -90,7 +81,6 @@
   "run.result": "Resultado",
   "run.tree": "Tareas",
   "run.timeline": "Línea de tiempo",
-
   "task.select": "Elige una tarea para ver su detalle.",
   "task.role": "Rol",
   "task.agent": "Agente",
@@ -116,7 +106,6 @@
   "task.transcript": "Turnos",
   "task.transcript.none": "No hay transcripción registrada para este turno.",
   "task.transcript.turn": "Turno {n}",
-
   "tl.filter": "Mostrar",
   "tl.all": "Todo",
   "tl.decisions": "Decisiones",
@@ -126,7 +115,6 @@
   "tl.costs": "Costos",
   "tl.selected": "Solo la tarea elegida",
   "tl.empty": "No hay eventos para mostrar.",
-
   "ev.swarm.started": "Swarm iniciado. Objetivo: {goal}",
   "ev.swarm.finished": "Swarm terminado: {status}, {usd} en {wall}",
   "ev.swarm.paused": "En pausa ({gate}): {reason}",
@@ -167,5 +155,18 @@
   "ev.notify.sent": "Notificación enviada: {kind}",
   "ev.notify.failed": "Notificación fallida: {kind}: {error}",
   "ev.workspace.error": "{who} error del espacio de trabajo: {error}",
-  "ev.workspace.unowned": "{who} cambió rutas que no le pertenecen; descartadas: {paths}"
+  "ev.workspace.unowned": "{who} cambió rutas que no le pertenecen; descartadas: {paths}",
+  "run.seed": "Partió de",
+  "run.branch": "Rama de entrega",
+  "run.branch.fixed": "fijada por ti",
+  "run.branch.proposed": "elegida por el coordinador",
+  "run.branch.none": "todavía sin nombre",
+  "run.delivered": "Entregado en",
+  "run.delivered.note": "rama local, sin push",
+  "run.delivery_failed": "La entrega falló: {error}",
+  "run.dirty": "el repositorio tenía cambios sin commitear que el swarm no vio",
+  "plan.branch": "Se entregará en {branch}",
+  "ev.branch.proposed": "{who} elige la rama de entrega {branch}",
+  "ev.workspace.delivered": "Entregado en la rama {branch} (local, sin push)",
+  "ev.workspace.delivery_failed": "La entrega falló: {error}"
 }

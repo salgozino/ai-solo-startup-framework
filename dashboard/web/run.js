@@ -12,6 +12,20 @@ import { transcriptView } from './transcript.js';
 
 const TERMINAL = ['done', 'failed', 'canceled'];
 
+// repoLine shows where a seeded run started, its delivery branch and the delivery.
+function repoLine(s) {
+  if (!s.seed) return null;
+  const sha = (s.seed.commit || '').slice(0, 12);
+  return h('div', { class: 'repo', 'data-testid': 'run-repo' },
+    h('span', null, t('run.seed'), ': ', h('code', { 'data-testid': 'run-seed' }, `${s.seed.repo} @ ${s.seed.ref} (${sha})`)),
+    s.seed.dirty ? h('span', { class: 'muted small' }, ' — ', t('run.dirty')) : null,
+    h('span', null, ' · ', t('run.branch'), ': ',
+      s.branch ? [h('code', { 'data-testid': 'run-branch' }, s.branch), ' ', h('span', { class: 'muted small' }, t(s.branch_fixed ? 'run.branch.fixed' : 'run.branch.proposed'))]
+        : h('span', { class: 'muted' }, t('run.branch.none'))),
+    s.delivered ? h('span', { class: 'good' }, ' · ', t('run.delivered'), ' ', h('code', { 'data-testid': 'run-delivered' }, s.delivered), ' ', h('span', { class: 'muted small' }, t('run.delivered.note'))) : null,
+    s.delivery_error ? h('div', { class: 'bad small' }, t('run.delivery_failed', { error: s.delivery_error })) : null);
+}
+
 export function mountRun(root, key, selected) {
   const st = { key, selected, view: null, events: [], seq: 0, filter: 'all', onlySelected: false, sigs: {}, es: null, timer: null, dead: false };
   const el = {
@@ -70,8 +84,8 @@ export function mountRun(root, key, selected) {
     if (!v) return;
     const s = v.summary;
     const snap = v.snapshot;
-    if (changed('head', [s.name, s.state, s.outcome, s.dir, s.swarm])) {
-      clear(el.head, h('h1', null, s.name, ' ', statePill(s)), h('div', { class: 'muted small mono' }, s.swarm, ' · ', s.dir));
+    if (changed('head', [s.name, s.state, s.outcome, s.dir, s.swarm, s.seed, s.branch, s.branch_fixed, s.delivered, s.delivery_error])) {
+      clear(el.head, h('h1', null, s.name, ' ', statePill(s)), h('div', { class: 'muted small mono' }, s.swarm, ' · ', s.dir), repoLine(s));
     }
     if (changed('banner', [s.state, s.gate, s.gate_reason, s.gate_kind, s.live, s.resume_cmd, s.error])) drawBanner(s);
     drawStats(s, snap);

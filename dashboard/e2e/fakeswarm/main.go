@@ -167,7 +167,7 @@ func (s *script) RunTurn(ctx context.Context, spec swarm.TurnSpec) (port.Provide
 		// plan once, and once more after each rejection (its feedback stays in the prompt)
 		if s.plans <= strings.Count(spec.Prompt, "PLAN REJECTED BY THE HUMAN") {
 			s.plans++
-			_, err := k.CreateTasks(spec.TaskID, swarm.CreateTasksIn{Tasks: []swarm.NewTask{
+			_, err := k.CreateTasks(spec.TaskID, swarm.CreateTasksIn{Branch: "feat/tiny-app", Tasks: []swarm.NewTask{
 				{Key: "code", Title: "Write the code", Role: "engineer", Brief: "Write app.txt with the app.", Outputs: []string{"app.txt"}},
 				{Key: "docs", Title: "Write the docs", Role: "writer", Brief: "Write README.md for the app.", Outputs: []string{"README.md"},
 					Deps: []string{"code"}, ReviewBy: []string{"reviewer-qa"}},
@@ -242,7 +242,11 @@ func (w *world) start(name, goal string, lim swarm.Limits, planApproval, hold, w
 	}
 	var k *swarm.Kernel
 	sc := &script{k: func() *swarm.Kernel { return k }, hold: hold, notify: name == "live", gate: w.gate, dir: dir}
-	k, err = swarm.New(swarm.Config{Swarm: "swarm-" + name, Goal: goal, Library: library(false), Limits: lim,
+	var seed *swarm.Seed
+	if name == "finished" || name == "live" { // started from an existing repository
+		seed = &swarm.Seed{Repo: "/home/dev/acme-app", Ref: "main", Commit: "4f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39"}
+	}
+	k, err = swarm.New(swarm.Config{Swarm: "swarm-" + name, Goal: goal, Library: library(false), Limits: lim, Seed: seed,
 		RequirePlanApproval: planApproval, Log: l, Runner: sc, Policy: policy.NewEngine(),
 		Policies: map[string]config.Policy{"telegram_send": {Risk: "risky", AllowedRoles: []string{"coordinator"}}}, Gateway: w.gw})
 	if err != nil {
@@ -268,7 +272,9 @@ func (w *world) start(name, goal string, lim swarm.Limits, planApproval, hold, w
 	}
 	go func() {
 		defer close(done)
-		k.Run(ctx) //nolint:errcheck
+		if snap, err := k.Run(ctx); err == nil && seed != nil && snap.Tasks[0].Status == swarm.StDone {
+			k.RecordDelivery(snap.Branch, nil) // as company swarm run does after a done run
+		}
 		if stopAPI != nil {
 			stopAPI() // the run ended: it is no longer live, as with the real CLI
 		}

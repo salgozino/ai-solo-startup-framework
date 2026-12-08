@@ -4,7 +4,8 @@ import { money, duration, short } from './dom.js';
 
 const categories = {
   decisions: ['plan.proposed', 'plan.rejected', 'swarm.paused', 'swarm.resumed', 'approval.required', 'approval.granted',
-    'approval.denied', 'budget.extended', 'budget.denied', 'swarm.started', 'swarm.finished', 'review.verdict', 'notify.sent', 'notify.failed'],
+    'approval.denied', 'budget.extended', 'budget.denied', 'swarm.started', 'swarm.finished', 'review.verdict', 'notify.sent', 'notify.failed',
+    'branch.proposed', 'workspace.delivered', 'workspace.delivery_failed'],
   tasks: ['task.created', 'task.waiting', 'task.in_review', 'task.rework', 'task.nudged', 'task.completed', 'task.failed',
     'task.canceled', 'review.verdict', 'agent.spawned', 'plan.overlap_rejected', 'workspace.error', 'workspace.unowned'],
   messages: ['message.sent', 'note.injected'],
@@ -22,9 +23,9 @@ export function matches(e, filter) {
 // level classifies an event for its colour.
 export function level(e) {
   const d = e.data || {};
-  if (['task.failed', 'action.failed', 'workspace.error', 'notify.failed', 'budget.denied'].includes(e.type) || (e.type === 'turn.ended' && d.error)) return 'bad';
+  if (['task.failed', 'action.failed', 'workspace.error', 'notify.failed', 'budget.denied', 'workspace.delivery_failed'].includes(e.type) || (e.type === 'turn.ended' && d.error)) return 'bad';
   if (['plan.proposed', 'swarm.paused', 'approval.required'].includes(e.type)) return 'ask';
-  if (['task.completed', 'swarm.finished', 'approval.granted', 'action.executed'].includes(e.type)) return 'good';
+  if (['task.completed', 'swarm.finished', 'approval.granted', 'action.executed', 'workspace.delivered'].includes(e.type)) return 'good';
   return '';
 }
 
@@ -64,5 +65,6 @@ export function describe(e) {
     body: short(d.body || (d.intent && d.intent.payload && d.intent.payload.body), 240),
     kind: d.kind || (d.intent && d.intent.kind) || '',
     tool: d.tool,
+    branch: d.branch,
   });
 }
