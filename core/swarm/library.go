@@ -31,6 +31,9 @@ type Role struct {
 	MCPServers map[string]RoleMCPServer `yaml:"mcp_servers"`
 	// MaxTurns overrides limits.max_turns_per_task for this role when positive.
 	MaxTurns int `yaml:"max_turns"`
+	// Env names environment variables this role's sandboxed turns receive (all others are
+	// dropped, see swarm.yaml sandbox.env).
+	Env []string `yaml:"env"`
 
 	// Path is the role file; providers pass it as the system prompt file.
 	Path string `yaml:"-"`

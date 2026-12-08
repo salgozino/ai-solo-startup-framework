@@ -35,6 +35,15 @@ type SwarmConfig struct {
 	Notify     []string
 	Gateways   GatewayConfig
 	RiskPolicy map[string]Policy
+	// Sandbox confines every agent turn to its own folder (on unless `sandbox: off`).
+	Sandbox SwarmSandbox
+}
+
+// SwarmSandbox is swarm.yaml's sandbox: `off`, or a mapping (which means on) with extra
+// absolute paths every turn may read or write and environment variable names to pass.
+type SwarmSandbox struct {
+	Enabled          bool
+	Read, Write, Env []string
 }
 
 // Moments the framework can notify the owner about (notify.on in swarm.yaml).
@@ -113,6 +122,7 @@ func LoadSwarm(path string) (*SwarmConfig, error) {
 		} `yaml:"notify"`
 		Gateways   GatewayConfig     `yaml:"gateways"`
 		RiskPolicy map[string]Policy `yaml:"risk_policy"`
+		Sandbox    yaml.Node         `yaml:"sandbox"`
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
@@ -222,6 +232,11 @@ func LoadSwarm(path string) (*SwarmConfig, error) {
 	if raw.PlanApproval != nil {
 		cfg.PlanApproval = *raw.PlanApproval
 	}
+	sb, err := parseSandbox(&raw.Sandbox, basedir)
+	if err != nil {
+		return fail("%v", err)
+	}
+	cfg.Sandbox = sb
 	switch cfg.Workspace {
 	case "":
 		cfg.Workspace = WorkspaceGit
@@ -263,4 +278,72 @@ func LoadSwarm(path string) (*SwarmConfig, error) {
 		}
 	}
 	return cfg, nil
+}
+
+// parseSandbox reads `sandbox:`: absent or `on` = on with no extras, `off` = off, or a
+// mapping {read, write, env} = on with those extras. Relative paths are relative to
+// swarm.yaml; `~/` is the home directory.
+func parseSandbox(n *yaml.Node, basedir string) (SwarmSandbox, error) {
+	sb := SwarmSandbox{Enabled: true}
+	switch n.Kind {
+	case 0:
+		return sb, nil
+	case yaml.ScalarNode:
+		switch strings.ToLower(n.Value) {
+		case "on", "true":
+			return sb, nil
+		case "off", "false":
+			return SwarmSandbox{}, nil
+		}
+		return sb, fmt.Errorf("sandbox must be on, off, or a mapping {read, write, env}; got %q", n.Value)
+	case yaml.MappingNode:
+		var m struct {
+			Read  []string `yaml:"read"`
+			Write []string `yaml:"write"`
+			Env   []string `yaml:"env"`
+		}
+		var buf bytes.Buffer
+		enc := yaml.NewEncoder(&buf)
+		if err := enc.Encode(n); err != nil {
+			return sb, err
+		}
+		dec := yaml.NewDecoder(&buf)
+		dec.KnownFields(true)
+		if err := dec.Decode(&m); err != nil {
+			return sb, fmt.Errorf("sandbox: %w", err)
+		}
+		home, _ := os.UserHomeDir()
+		abs := func(list []string, what string) ([]string, error) {
+			var out []string
+			for _, p := range list {
+				switch {
+				case p == "~" || strings.HasPrefix(p, "~/"):
+					p = filepath.Join(home, strings.TrimPrefix(p, "~"))
+				case !filepath.IsAbs(p):
+					p = filepath.Join(basedir, p)
+				}
+				p = filepath.Clean(p)
+				if p == "/" || p == home {
+					return nil, fmt.Errorf("sandbox.%s: %q would expose everything; name the directories the agents need", what, p)
+				}
+				out = append(out, p)
+			}
+			return out, nil
+		}
+		var err error
+		if sb.Read, err = abs(m.Read, "read"); err != nil {
+			return sb, err
+		}
+		if sb.Write, err = abs(m.Write, "write"); err != nil {
+			return sb, err
+		}
+		for _, e := range m.Env {
+			if e == "" || strings.ContainsAny(e, "= ") {
+				return sb, fmt.Errorf("sandbox.env: %q is not a variable name", e)
+			}
+		}
+		sb.Env = m.Env
+		return sb, nil
+	}
+	return sb, fmt.Errorf("sandbox must be on, off, or a mapping {read, write, env}")
 }

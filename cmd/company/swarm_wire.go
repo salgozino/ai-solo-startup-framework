@@ -102,12 +102,21 @@ type roleRunner struct {
 	pidDir    string
 	runDir    string           // "" records no transcripts
 	redactor  *redact.Redactor // masks secrets in transcripts
+	sandbox   *turnSandboxer   // nil: turns run unconfined (sandbox: off, or in-process test providers)
 }
 
 func (r *roleRunner) RunTurn(ctx context.Context, spec swarm.TurnSpec) (port.ProviderResult, error) {
 	p, ok := r.providers[spec.Role]
 	if !ok {
 		return port.ProviderResult{}, fmt.Errorf("no provider wired for role %q", spec.Role)
+	}
+	if r.sandbox != nil {
+		var leave func()
+		var err error
+		if ctx, leave, err = r.sandbox.enter(ctx, spec); err != nil {
+			return port.ProviderResult{}, err
+		}
+		defer leave()
 	}
 	pidFile := filepath.Join(r.pidDir, spec.TaskID)
 	ctx = port.WithProcessObserver(ctx, func(pid int) {
@@ -217,6 +226,14 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 			fwLog.Close()
 		}
 	}()
+	// The sandbox is proven before anything else runs (fail closed). In-process test
+	// providers start no CLI, so there is nothing to confine.
+	var sbx *turnSandboxer
+	if cfg.Sandbox.Enabled && opts.providerFor == nil {
+		if sbx, err = buildSandbox(cfg, lib, runDir, fwLog); err != nil {
+			return nil, err
+		}
+	}
 
 	var gw port.Gateway
 	// Secrets the transcripts must never show, read before the gateway takes its
@@ -360,7 +377,7 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 		Swarm: swarmID, Goal: goal, Library: lib, RootRole: cfg.RootRole, RequirePlanApproval: planApproval,
 		Limits: swarm.Limits{Concurrency: l.Concurrency, MaxTasks: l.MaxTasks, MaxDepth: l.MaxDepth,
 			MaxTurnsPerTask: l.MaxTurnsPerTask, MaxUSD: l.MaxUSD, Reserve: l.Reserve, Wall: l.Wall, TurnTimeout: l.TurnTimeout},
-		Log: evLog, Runner: &roleRunner{providers: providers, pidDir: filepath.Join(runDir, "pids"), runDir: runDir, redactor: redactor}, Workspace: ws,
+		Log: evLog, Runner: &roleRunner{providers: providers, pidDir: filepath.Join(runDir, "pids"), runDir: runDir, redactor: redactor, sandbox: sbx}, Workspace: ws,
 		Policy: policy.NewEngine(), Policies: policies, Gateway: gw, OnEvent: opts.onEvent,
 		Seed: opts.seed, Branch: opts.branch, SeedFiles: seedFiles, SeedFileCount: seedCount,
 	}
