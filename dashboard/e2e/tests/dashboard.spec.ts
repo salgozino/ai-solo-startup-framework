@@ -232,3 +232,14 @@ test('a task shows the transcript of each of its turns', async ({ page, request 
   await page.getByTestId('turn-button').first().click();
   await expect(page.getByTestId('transcript')).toContainText(tr('task.transcript.none'));
 });
+
+test('clicking the selected task again keeps its detail open', async ({ page, request }) => {
+  const st = await reset(request);
+  await signIn(page);
+  await page.goto(`/#/runs/${st.keys.finished}`);
+  await node(page, 't1').click();
+  await expect(page.getByTestId('task-brief')).toHaveText('Write app.txt with the app.');
+  await node(page, 't1').click();
+  await expect(page.getByTestId('task-brief')).toHaveText('Write app.txt with the app.');
+  await expect(page).toHaveURL(new RegExp(`/t1$`));
+});

@@ -204,8 +204,10 @@ export function mountRun(root, key, selected) {
     if (changed('turns', [task.ID, task.Turns, task.Status])) clear(el.turns, transcriptView(key, task));
   }
 
+  // select shows a task. Clicking the selected task again keeps it: a toggle hid the
+  // detail of a task the user had just asked to see (found by the real-run validation).
   function select(id) {
-    st.selected = st.selected === id ? null : id;
+    st.selected = id;
     const base = `#/runs/${key}`;
     history.replaceState(null, '', st.selected ? `${base}/${st.selected}` : base);
     draw();
