@@ -8,7 +8,10 @@ under the limits in [swarm.yaml](swarm.yaml), and the result is a git repository
 - Go, `git`, and the `pi` CLI logged in to a provider that serves the models in
   `swarm.yaml` (`pi --list-models haiku` should list them).
 - The `engram` CLI, for the swarm's shared memory. If you do not have it, set
-  `memory: {engram: false}` in `swarm.yaml`.
+  `memory: {engram: false}` in `swarm.yaml`. With it installed, every run that ends (done or failed)
+  also leaves a summary in your own Engram, under the repository's name (the `--repo` repository, or
+  the one you ran `swarm run` from): goal, outcome, cost, the coordinator's summary and where the
+  result is. `memory: {summary: off}` turns that off.
 - Optional: a Telegram bot, to be notified. See [Notifications](#notifications).
 
 ## Your first run

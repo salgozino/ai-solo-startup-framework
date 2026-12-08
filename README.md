@@ -93,6 +93,8 @@ entry in `risk_policy`; a risky one waits for your verdict).
   (recorded in `<run>/pids`). The check that a recorded pid is still ours needs `/proc`, so
   outside Linux orphans are left alone.
 - `memory.engram` and per-role `mcp_servers` work with the pi provider only.
+- When a swarm ends, a summary of the run is saved into your own Engram (project: the repository's
+  name) if the `engram` CLI is installed; `memory: {summary: off}` turns it off.
 - Every agent turn runs in a bubblewrap sandbox that sees only its own task folder, a private
   `/tmp` and a fake `$HOME` (details and limits: [examples/swarm/README.md](examples/swarm/README.md#the-sandbox)).
   The network is not restricted.
