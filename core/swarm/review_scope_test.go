@@ -93,3 +93,32 @@ type unownedWS struct{ paths map[string][]string }
 func (w *unownedWS) Prepare(TaskView) (string, error)        { return "", nil }
 func (w *unownedWS) Checkpoint(t TaskView) ([]string, error) { return w.paths[t.ID], nil }
 func (w *unownedWS) Integrate(TaskView) error                { return nil }
+
+// ReviewPrompt renders a review turn from a view alone, so tools outside the kernel (the
+// role bench) show a reviewer exactly what a swarm shows it.
+func TestReviewPrompt_RendersAViewWithoutAKernel(t *testing.T) {
+	p := ReviewPrompt(ReviewView{
+		Agent: "reviewer-security-1", Role: "reviewer-security", Swarm: "bench", TaskID: "t9", Goal: "A notes service.",
+		Under: ReviewedTask{ID: "t1", Agent: "engineer-1", Title: "Notes API", Brief: "Write notes_api.py.",
+			Outputs: []string{"notes_api.py"}, Summary: "Done.", Artifacts: []string{"notes_api.py"},
+			Unowned: []string{"stray.txt"}, Feedback: []string{"fix the SQL"}},
+		Siblings: []ReviewSibling{{ID: "t2", Who: "engineer-2", Title: "Admin", Outputs: []string{"admin.py"}}},
+		Inbox:    []Msg{{From: "operator", Body: "be strict"}},
+	})
+	for _, want := range []string{
+		"You are agent reviewer-security-1 (role reviewer-security) in swarm bench. Your task id is t9.\n",
+		"## The swarm goal (context only: you do not judge it)\nA notes service.\n",
+		"## Deliverable under review (task t1 by engineer-1)\nTitle: Notes API\n",
+		"## Acceptance criteria: the brief task t1 was given\nWrite notes_api.py.\n\nPaths task t1 owns: notes_api.py\n",
+		"Its report: Done.\nArtifacts: notes_api.py\n",
+		"Discarded by the framework (changed outside the paths task t1 owns, so not part of the deliverable even if its report mentions them): stray.txt\n",
+		"This is a rework. The earlier objections were:\n- fix the SQL\n",
+		"- t2 (engineer-2): Admin — owns admin.py\n",
+		"## Messages for you\n- from operator: be strict\n",
+		"call submit_review exactly once",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("prompt lacks %q:\n%s", want, p)
+		}
+	}
+}
