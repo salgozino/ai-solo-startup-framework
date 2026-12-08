@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/salgozino/ai-solo-startup-framework/adapters/gitworkspace"
 	"github.com/salgozino/ai-solo-startup-framework/config"
 	"github.com/salgozino/ai-solo-startup-framework/core/swarm"
 	"github.com/salgozino/ai-solo-startup-framework/dashboard"
@@ -29,7 +30,10 @@ const swarmUsage = `usage: company swarm <command> [flags]
 
 Start and recover:
   run <swarm.yaml> --goal "..."   start a swarm (--goal-file FILE, --run DIR, --yes to skip plan approval)
+                                  --repo PATH [--ref REF] [--branch feat/x|fix/x]: start from a copy of an
+                                  existing repository; a run that ends done is delivered to it as a local branch
   resume                          continue a swarm from its log after a crash or Ctrl-C
+  deliver [--branch NAME]         deliver a finished seeded run to its repository by hand (never pushes)
 
 Watch (a swarm must be running):
   status                          the task tree, the gate and the budget
@@ -57,6 +61,10 @@ type runFile struct {
 	Swarm  string `json:"swarm"`
 	Goal   string `json:"goal"`
 	Yes    bool   `json:"yes"`
+	// Seed is the repository the workspace was cloned from (nil: an empty repository);
+	// Branch the delivery branch fixed with --branch.
+	Seed   *swarm.Seed `json:"seed,omitempty"`
+	Branch string      `json:"branch,omitempty"`
 }
 
 // swarmHome is where runs live by default and where the pointer to the last run is kept,
@@ -80,6 +88,9 @@ func runSwarmCmd(args []string, stdout, stderr io.Writer) error {
 		goal := fs.String("goal", "", "the goal of the swarm")
 		goalFile := fs.String("goal-file", "", "read the goal from a file")
 		yes := fs.Bool("yes", false, "do not wait for plan approval")
+		repo := fs.String("repo", "", "start from a copy of this git repository")
+		ref := fs.String("ref", "", "the commit, branch or tag of --repo to start from (default HEAD)")
+		branchFlag := fs.String("branch", "", "the branch the result is delivered on (default: the coordinator names it)")
 		pos, err := parseInterleaved(fs, args)
 		if err != nil {
 			return err
@@ -112,6 +123,23 @@ func runSwarmCmd(args []string, stdout, stderr io.Writer) error {
 			return fmt.Errorf("%s already holds a swarm; use `company swarm resume --run %s`", dir, dir)
 		}
 		rf := runFile{Config: cfgPath, Swarm: "swarm-" + filepath.Base(dir), Goal: *goal, Yes: *yes}
+		if *repo == "" && (*ref != "" || *branchFlag != "") {
+			return errors.New("--ref and --branch need --repo")
+		}
+		if *branchFlag != "" && !swarm.ValidBranch(*branchFlag) {
+			return fmt.Errorf("--branch %q: use %s", *branchFlag, swarm.BranchRule)
+		}
+		if *repo != "" {
+			seed, err := gitworkspace.InspectSource(*repo, *ref)
+			if err != nil {
+				return err
+			}
+			rf.Seed, rf.Branch = &seed, *branchFlag
+			fmt.Fprintf(stdout, "seed: %s at %s (%s)\n", seed.Repo, seed.Ref, shortSHA(seed.Commit))
+			if seed.Dirty {
+				fmt.Fprintf(stdout, "seed: warning: %s has uncommitted changes; the swarm starts from the commit only and does not see them\n", seed.Repo)
+			}
+		}
 		return startSwarm(ctx, rf, dir, stdout, swarmOptions{})
 	case "resume":
 		if _, err := parseInterleaved(fs, args); err != nil {
@@ -126,6 +154,16 @@ func runSwarmCmd(args []string, stdout, stderr io.Writer) error {
 			return fmt.Errorf("%s is not a swarm run directory: %w", dir, err)
 		}
 		return startSwarm(ctx, rf, dir, stdout, swarmOptions{})
+	case "deliver":
+		branchFlag := fs.String("branch", "", "deliver under this name instead of the run's")
+		if _, err := parseInterleaved(fs, args); err != nil {
+			return err
+		}
+		dir, err := resolveRunDir(*runDir)
+		if err != nil {
+			return err
+		}
+		return deliverByHand(dir, *branchFlag, stdout)
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, swarmUsage)
 		return nil
@@ -309,6 +347,9 @@ func startSwarm(ctx context.Context, rf runFile, dir string, stdout io.Writer, o
 	if err != nil {
 		return err
 	}
+	if rf.Seed != nil && cfg.Workspace != config.WorkspaceGit {
+		return fmt.Errorf("--repo needs workspace: %s (this swarm.yaml uses %s)", config.WorkspaceGit, cfg.Workspace)
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -353,6 +394,7 @@ func startSwarm(ctx context.Context, rf runFile, dir string, stdout io.Writer, o
 	if reaped := reapOrphans(dir); len(reaped) > 0 {
 		fmt.Fprintf(stdout, "stopped %d agent process(es) left running by the previous run: %v\n", len(reaped), reaped)
 	}
+	opts.seed, opts.branch = rf.Seed, rf.Branch
 	rt, err := buildSwarm(cfg, dir, rf.Swarm, rf.Goal, cfg.PlanApproval && !rf.Yes, opts)
 	if err != nil {
 		return err
@@ -410,6 +452,19 @@ func startSwarm(ctx context.Context, rf runFile, dir string, stdout io.Writer, o
 	}
 	root := snap.Tasks[0]
 	fmt.Fprintf(stdout, "\nswarm %s: %s — %d tasks, $%.2f\n%s\nresult: %s\n", rf.Swarm, root.Status, len(snap.Tasks), snap.USD, root.Summary, rt.resultDir)
+	if rf.Seed != nil && rt.ws != nil {
+		if root.Status == swarm.StDone {
+			name, derr := rt.ws.Deliver(rf.Seed.Repo, deliveryBranch(snap, dir))
+			rt.kernel.RecordDelivery(name, derr)
+			if derr != nil {
+				fmt.Fprintf(stdout, "delivery failed: %v\nretry with `company swarm deliver --run %s`\n", derr, dir)
+			} else {
+				fmt.Fprintf(stdout, "delivered: branch %s in %s (local only, not pushed)\n", name, rf.Seed.Repo)
+			}
+		} else {
+			fmt.Fprintf(stdout, "not delivered: the swarm ended %s. To deliver what exists anyway: `company swarm deliver --run %s`\n", root.Status, dir)
+		}
+	}
 	if root.Status != swarm.StDone {
 		return fmt.Errorf("the swarm ended %s", root.Status)
 	}
@@ -547,6 +602,12 @@ func (p *eventPrinter) print(e swarm.Event) {
 		line = who + " " + d.Kind + " denied by the risk policy or the human"
 	case swarm.EvActionFailed:
 		line = who + " " + d.Kind + " failed: " + short(d.Error, 160)
+	case swarm.EvBranchProposed:
+		line = who + " names the delivery branch " + d.Branch
+	case swarm.EvDelivered:
+		line = "delivered on branch " + d.Branch + " (local only, not pushed)"
+	case swarm.EvDeliveryFailed:
+		line = "delivery failed: " + short(d.Error, 240)
 	case swarm.EvWorkspaceUnowned:
 		line = who + " changed paths it does not own; discarded: " + short(strings.Join(d.Outputs, ", "), 200)
 	case swarm.EvWorkspaceError:
