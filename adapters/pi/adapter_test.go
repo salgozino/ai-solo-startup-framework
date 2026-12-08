@@ -691,3 +691,39 @@ func TestRunTask_NoMCPAtAllStaysBare(t *testing.T) {
 		t.Errorf("no MCP and no servers must add nothing: %v ext=%q", args, ext)
 	}
 }
+
+// recordingSandbox stands in for the real one: it records the command it is asked to wrap
+// and leaves it runnable as is.
+type recordingSandbox struct {
+	tmp   string
+	calls [][]string
+}
+
+func (s *recordingSandbox) Wrap(cmd *exec.Cmd) error {
+	s.calls = append(s.calls, append([]string{}, cmd.Args...))
+	return nil
+}
+func (s *recordingSandbox) TempDir() string { return s.tmp }
+
+func TestRunTask_RunsInTheSandboxAndWritesItsExtensionThere(t *testing.T) {
+	bin := helperBinary(t)
+	t.Setenv("FAKEPI_CONNECT_MCP_ONLY", "1")
+	extFile := filepath.Join(t.TempDir(), "ext.txt")
+	t.Setenv("FAKEPI_EXT_FILE", extFile)
+	srv, registry := startTestMCPServer(t)
+	sb := &recordingSandbox{tmp: t.TempDir()}
+	ctx := port.WithSandbox(context.Background(), sb)
+	if _, err := newMCPAdapter(bin, srv, &spyMinter{reg: registry}).RunTask(ctx, "t", "hello"); err != nil {
+		t.Fatalf("RunTask: %v", err)
+	}
+	if len(sb.calls) != 1 || sb.calls[0][0] != bin {
+		t.Fatalf("Wrap calls = %v", sb.calls)
+	}
+	info, err := os.ReadFile(extFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path := strings.SplitN(string(info), "\n", 2)[0]; filepath.Dir(path) != sb.tmp {
+		t.Errorf("extension written to %s, want the sandbox temp dir %s", path, sb.tmp)
+	}
+}

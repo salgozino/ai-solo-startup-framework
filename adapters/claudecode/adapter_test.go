@@ -25,6 +25,7 @@ import (
 
 	"github.com/salgozino/ai-solo-startup-framework/adapters/claudecode"
 	"github.com/salgozino/ai-solo-startup-framework/config"
+	"github.com/salgozino/ai-solo-startup-framework/core/port"
 	transportmcp "github.com/salgozino/ai-solo-startup-framework/transport/mcp"
 )
 
@@ -868,5 +869,40 @@ func TestClaudeAdapter_MCPFlags_NeverCombinedWithDisablingFlag(t *testing.T) {
 	}
 	if !foundEmptySettingSources {
 		t.Errorf("expected --setting-sources \"\" (isolation substitute for --safe-mode) in argv; argv=%v", argv)
+	}
+}
+
+type recordingSandbox struct {
+	tmp   string
+	calls [][]string
+}
+
+func (s *recordingSandbox) Wrap(cmd *exec.Cmd) error {
+	s.calls = append(s.calls, append([]string{}, cmd.Args...))
+	return nil
+}
+func (s *recordingSandbox) TempDir() string { return s.tmp }
+
+func TestClaudeAdapter_RunsInTheSandboxAndWritesItsMCPConfigThere(t *testing.T) {
+	bin := helperBinary(t)
+	srv, registry := startTestMCPServer(t)
+	t.Setenv("FAKECLAUDE_CONNECT_MCP_ONLY", "1")
+	adapter := claudecode.New(bin, claudecode.Options{OutputLimit: 1 << 20, MCPRegistry: &registryMinter{reg: registry},
+		MCPServerAddr: srv.Addr(), Tenant: "acme", AgentName: "ceo"}, "", "")
+	sb := &recordingSandbox{tmp: t.TempDir()}
+	if _, err := adapter.RunTask(port.WithSandbox(context.Background(), sb), "t", "hello"); err != nil {
+		t.Fatalf("RunTask: %v", err)
+	}
+	if len(sb.calls) != 1 {
+		t.Fatalf("Wrap calls = %v", sb.calls)
+	}
+	var cfg string
+	for i, a := range sb.calls[0] {
+		if a == "--mcp-config" && i+1 < len(sb.calls[0]) {
+			cfg = sb.calls[0][i+1]
+		}
+	}
+	if filepath.Dir(cfg) != sb.tmp {
+		t.Errorf("--mcp-config %q, want a file in the sandbox temp dir %s", cfg, sb.tmp)
 	}
 }
