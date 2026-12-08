@@ -39,8 +39,9 @@ func TestRedact_ExactValuesAndCredentialShapes(t *testing.T) {
 }
 
 func TestFromEnv_PicksCredentialNamedVariables(t *testing.T) {
-	got := FromEnv([]string{"PATH=/usr/bin", "TELEGRAM_BOT_TOKEN=1:x", "OPENAI_API_KEY=sk-x", "DB_PASSWORD=pw", "HOME=/h", "GH_AUTH=a"})
-	if strings.Join(got, ",") != "1:x,sk-x,pw,a" {
+	got := FromEnv([]string{"PATH=/usr/bin", "TELEGRAM_BOT_TOKEN=1:x", "OPENAI_API_KEY=sk-x", "DB_PASSWORD=pw", "HOME=/h", "GH_AUTH=a",
+		"PWD=/home/me/repo", "OLDPWD=/home/me", "SSH_AUTH_SOCK=/run/user/1000/ssh", "DB_PWD=hunter2"})
+	if strings.Join(got, ",") != "1:x,sk-x,pw,a,hunter2" {
 		t.Errorf("FromEnv = %v", got)
 	}
 }

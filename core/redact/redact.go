@@ -13,7 +13,10 @@ import (
 const Mask = "<REDACTED>"
 
 // secretName matches environment variable names that usually hold a credential.
-var secretName = regexp.MustCompile(`(?i)(token|secret|passw(or)?d|pwd|api_?key|access_?key|private_?key|credential|auth)`)
+// PWD and OLDPWD (directories) and *_SOCK (socket paths, e.g. SSH_AUTH_SOCK) are not
+// secrets: masking them blanked every path under the working directory in transcripts.
+var secretName = regexp.MustCompile(`(?i)(token|secret|passw(or)?d|_pwd$|api_?key|access_?key|private_?key|credential|auth)`)
+var notSecret = regexp.MustCompile(`(?i)^(old)?pwd$|_sock$`)
 
 type rule struct {
 	re   *regexp.Regexp
@@ -59,7 +62,7 @@ func FromEnv(environ []string) []string {
 	var out []string
 	for _, kv := range environ {
 		k, v, ok := strings.Cut(kv, "=")
-		if ok && secretName.MatchString(k) {
+		if ok && secretName.MatchString(k) && !notSecret.MatchString(k) {
 			out = append(out, v)
 		}
 	}
