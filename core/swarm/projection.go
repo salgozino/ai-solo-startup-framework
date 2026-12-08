@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 )
 
 // Projection folds a swarm's events into the same read-only Snapshot the kernel serves,
@@ -76,4 +77,23 @@ func (t *LogTailer) Next() ([]Event, error) {
 		t.off += int64(i + 1)
 		buf = buf[i+1:]
 	}
+}
+
+// AppendEvent appends one event to the log at path of a swarm that is not running (the
+// kernel is the only writer while it runs), numbered after the last one.
+func AppendEvent(path, swarmID, typ string, d Data) error {
+	evs, err := NewLogTailer(path).Next()
+	if err != nil {
+		return err
+	}
+	var seq int64
+	if n := len(evs); n > 0 {
+		seq = evs[n-1].Seq
+	}
+	l, err := OpenFileLog(path)
+	if err != nil {
+		return err
+	}
+	defer l.Close()
+	return l.Append(Event{Seq: seq + 1, TS: time.Now().UTC(), Swarm: swarmID, Type: typ, Data: d})
 }

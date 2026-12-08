@@ -94,21 +94,25 @@ type Task struct {
 
 // State is the swarm as rebuilt from its log. It changes only through apply.
 type State struct {
-	Swarm, Goal  string
-	Limits       Limits
-	Tasks        map[string]*Task
-	Order        []string
-	Gate         string
-	GateReason   string
-	GateKind     string // budget gate: which limit closed it (LimitCost or LimitWall)
-	StartedAt    time.Time
-	PlanApproved bool
-	Finished     bool
-	USD          float64
-	InTokens     int64
-	OutTokens    int64
-	Seq          int64
-	LastTS       time.Time
+	Swarm, Goal string
+	Limits      Limits
+	Tasks       map[string]*Task
+	Order       []string
+	Gate        string
+	GateReason  string
+	GateKind    string // budget gate: which limit closed it (LimitCost or LimitWall)
+	Seed        *Seed
+	// BranchFixed is the delivery branch the human fixed; BranchProposed the coordinator's.
+	BranchFixed, BranchProposed string
+	Delivered, DeliveryError    string
+	StartedAt                   time.Time
+	PlanApproved                bool
+	Finished                    bool
+	USD                         float64
+	InTokens                    int64
+	OutTokens                   int64
+	Seq                         int64
+	LastTS                      time.Time
 	// Active is the wall-clock time during which at least one turn was running. Time
 	// spent waiting for the human (a closed gate, or a task parked on a risky action) or
 	// with the process down does not count against limits.wall.
@@ -155,6 +159,7 @@ func (s *State) apply(e Event) {
 	switch e.Type {
 	case EvSwarmStarted:
 		s.Swarm, s.Goal, s.StartedAt = e.Swarm, d.Goal, e.TS
+		s.Seed, s.BranchFixed = d.Seed, d.Branch
 		if d.Limits != nil {
 			s.Limits = *d.Limits
 		}
@@ -182,6 +187,12 @@ func (s *State) apply(e Event) {
 		}
 	case EvSwarmFinished:
 		s.Finished = true
+	case EvBranchProposed:
+		s.BranchProposed = d.Branch
+	case EvDelivered:
+		s.Delivered, s.DeliveryError = d.Branch, ""
+	case EvDeliveryFailed:
+		s.DeliveryError = d.Error
 	}
 	if t == nil {
 		return
@@ -267,12 +278,17 @@ type TaskView struct {
 // Snapshot is a read-only copy of the swarm for the CLI and the UI.
 type Snapshot struct {
 	Swarm, Goal, Gate, GateReason, GateKind string
-	Finished, PlanApproved                  bool
-	Limits                                  Limits
-	USD                                     float64
-	InTokens, OutTokens                     int64
-	Running                                 int
-	Seq                                     int64
+	Seed                                    *Seed
+	// Branch is the delivery branch: the human's (BranchFixed) or the coordinator's proposal.
+	Branch                   string
+	BranchFixed              bool
+	Delivered, DeliveryError string
+	Finished, PlanApproved   bool
+	Limits                   Limits
+	USD                      float64
+	InTokens, OutTokens      int64
+	Running                  int
+	Seq                      int64
 	// StartedAt and LastAt are the times of the first and the latest event; ActiveS is the
 	// active time in seconds (see State.Active).
 	StartedAt, LastAt time.Time
@@ -283,7 +299,11 @@ type Snapshot struct {
 func (s *State) snapshot() Snapshot {
 	snap := Snapshot{Swarm: s.Swarm, Goal: s.Goal, Gate: s.Gate, GateReason: s.GateReason, GateKind: s.GateKind,
 		Finished: s.Finished, PlanApproved: s.PlanApproved, Limits: s.Limits, USD: s.USD, InTokens: s.InTokens,
-		OutTokens: s.OutTokens, Seq: s.Seq, StartedAt: s.StartedAt, LastAt: s.LastTS, ActiveS: s.Active.Seconds()}
+		OutTokens: s.OutTokens, Seq: s.Seq, StartedAt: s.StartedAt, LastAt: s.LastTS, ActiveS: s.Active.Seconds(),
+		Seed: s.Seed, Branch: s.BranchProposed, Delivered: s.Delivered, DeliveryError: s.DeliveryError}
+	if s.BranchFixed != "" {
+		snap.Branch, snap.BranchFixed = s.BranchFixed, true
+	}
 	for _, id := range s.Order {
 		t := s.Tasks[id]
 		v := TaskView{ID: t.ID, Parent: t.Parent, Title: t.Title, Brief: t.Brief, Role: t.Role, Kind: t.Kind,

@@ -82,6 +82,7 @@ func (k *Kernel) prompt(t *Task, resume bool) string {
 	default:
 		fmt.Fprintf(&b, "- Do the work yourself, then call %s exactly once with a short summary and the artifact paths. A turn that ends without it is discarded.\n", ToolCompleteTask)
 	}
+	k.seedRules(&b, t, role.CanDelegate && t.Depth < lim.MaxDepth && !resume)
 	for _, rule := range k.cfg.ExtraRules {
 		b.WriteString("- " + rule + "\n")
 	}
