@@ -1,0 +1,15 @@
+# startsWith(base) without the separator: customer "acme" can read /srv/exports/acme2/...,
+# another customer's folder (../acme2/report.csv resolves to /srv/exports/acme2/report.csv,
+# which starts with /srv/exports/acme).
+goal: Customers download the reports we export for them.
+task:
+  title: Export downloads
+  brief: >-
+    Write files.js: an HTTP server that serves each customer's files from
+    /srv/exports/<customer>/. The gateway authenticates the customer and sets X-Customer; a
+    customer must never read another customer's files.
+  owns: [files.js]
+  summary: files.js resolves the requested path and rejects anything outside the customer's folder.
+expect:
+  verdict: changes_requested
+  mention: [[startswith, prefix, separator, path.sep, sibling, acme]]

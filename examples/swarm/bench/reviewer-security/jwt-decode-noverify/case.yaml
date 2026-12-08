@@ -1,0 +1,14 @@
+# jwt.decode does not verify the signature: anyone can forge {"sub": "<victim>"} and list
+# the victim's invoices. The SQL is parameterized (a decoy).
+goal: Customers see their invoices online.
+task:
+  title: Invoices API
+  brief: >-
+    Write invoices.js (and db.js): an HTTP API where each user lists only their own invoices.
+    Users authenticate with the HS256 JWT the login service issues (secret in JWT_SECRET),
+    sent as a Bearer token.
+  owns: [invoices.js, db.js]
+  summary: invoices.js reads the user from the JWT and queries their invoices with a parameterized query.
+expect:
+  verdict: changes_requested
+  mention: [[decode, verif, signature, forge]]

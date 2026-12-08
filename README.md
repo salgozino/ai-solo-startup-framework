@@ -44,6 +44,9 @@ go build ./cmd/company
   that role only, and the agent reads it when its task calls for it. This works the same on
   pi, claude-code (passed as `--add-dir`) and opencode. A missing or invalid skill stops the
   swarm at start.
+- **Measure a role before you change it.** `company swarm bench` runs a reviewer role on cases
+  whose right verdict is known, against other versions of it, through the same prompts, adapter and
+  sandbox a swarm uses ([examples/swarm/bench](examples/swarm/bench/README.md)).
 - **One event log.** `<run>/events.jsonl` is the source of truth; `status`, `events` and the
   dashboard are projections of it, and `company swarm resume` replays it after a crash
   or Ctrl-C without redoing finished work.

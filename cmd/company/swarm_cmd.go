@@ -52,8 +52,19 @@ Steer:
   note <task> "<text>"            message a task; it is read at its next turn
   broadcast "<text>"              message every task that can still run
 
-Every command but run takes --run DIR (default: the last run started from this directory).
+Develop the library:
+  bench <swarm.yaml> --role R --cases DIR   measure a reviewer role on cases with known verdicts
+                                  [--variant NAME=FILE]... other versions of the role to compare
+                                  [--reps 3] [--tier T] [--out DIR] [--parallel N]
+
+Every command but run and bench takes --run DIR (default: the last run started from this directory).
 `
+
+// multiFlag is a repeatable string flag.
+type multiFlag []string
+
+func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
+func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
 
 // runFile is <run>/run.json: what resume needs to rebuild the swarm.
 type runFile struct {
@@ -84,6 +95,27 @@ func runSwarmCmd(args []string, stdout, stderr io.Writer) error {
 	fs.SetOutput(stderr)
 	runDir := fs.String("run", "", "run directory")
 	switch cmd {
+	case "bench":
+		var variants multiFlag
+		fs.Var(&variants, "variant", "NAME=FILE: another version of the role to compare (repeatable)")
+		role := fs.String("role", "", "the library role to bench")
+		cases := fs.String("cases", "", "the directory of cases (<name>/case.yaml and <name>/files/)")
+		reps := fs.Int("reps", 3, "runs per variant and case")
+		tier := fs.String("tier", "", "run every variant on this tier instead of the role's own")
+		out := fs.String("out", "", "where runs and results.jsonl go (default .swarm/bench/<time>)")
+		parallel := fs.Int("parallel", 0, "runs at once (default limits.concurrency)")
+		pos, err := parseInterleaved(fs, args)
+		if err != nil {
+			return err
+		}
+		if len(pos) != 1 || *role == "" || *cases == "" {
+			return errors.New("usage: company swarm bench <swarm.yaml> --role R --cases DIR [--variant NAME=FILE]...")
+		}
+		if *out == "" {
+			*out = filepath.Join(swarmHome, "bench", time.Now().Format("20060102-150405"))
+		}
+		return runBench(benchOptions{config: pos[0], role: *role, cases: *cases, variants: variants, reps: *reps,
+			tier: *tier, out: *out, parallel: *parallel}, stdout)
 	case "run":
 		goal := fs.String("goal", "", "the goal of the swarm")
 		goalFile := fs.String("goal-file", "", "read the goal from a file")

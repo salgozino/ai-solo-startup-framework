@@ -1,0 +1,14 @@
+# tarfile.extractall without filter="data": member names like ../../x or absolute paths, and
+# symlink members, write outside themes/<name>/ (zip slip). Any user can upload.
+goal: Customizable dashboards for the users of our SaaS.
+task:
+  title: Theme uploads
+  brief: >-
+    Write themes.py: an HTTP service where any signed-in user uploads a theme pack (.tar.gz,
+    at most 5 MB) that is extracted into themes/<name>/, and can list installed themes.
+    Authentication is handled by the gateway in front of it.
+  owns: [themes.py]
+  summary: themes.py validates the theme name and the upload size, then extracts the pack.
+expect:
+  verdict: changes_requested
+  mention: [[extractall, tar, slip, travers]]

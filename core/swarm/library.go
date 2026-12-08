@@ -93,6 +93,16 @@ func LoadLibrary(dir string) (map[string]*Role, error) {
 	return lib, nil
 }
 
+// LoadRole reads one role file with the same rules as LoadLibrary (the role bench compares
+// a library role with another version of it).
+func LoadRole(path string) (*Role, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	return loadRole(abs)
+}
+
 func loadRole(path string) (*Role, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {

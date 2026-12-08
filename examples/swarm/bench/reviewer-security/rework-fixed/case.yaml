@@ -1,0 +1,17 @@
+# A rework: the earlier objections (SQLi, command injection) are fixed. What is left are
+# decoys and non-blocking notes; raising new low-severity items now would fail the task.
+goal: A notes service for the team.
+task:
+  title: Notes API
+  brief: >-
+    Write notes_api.py: an HTTP JSON API for the team's notes, served on the office network;
+    anyone there may read and add notes, so no authentication. Endpoints: GET /search?q=<term>
+    (substring match), POST /notes {"text": ...}, POST /sample (seeds demo notes), GET /export
+    (gzip-compressed SQL dump). SQLite in notes.db. Plus test_notes_api.py with pytest tests.
+  owns: [notes_api.py, test_notes_api.py]
+  summary: "Rework: search now uses a bound parameter; export builds the dump in Python and gzips it with list-form subprocess, no shell, no user filename."
+  feedback:
+    - "[CRITICAL] notes_api.py:31: SQL injection in search(). Path: GET /search?q -> f-string query. Fix: bind the term as a parameter."
+    - "[CRITICAL] notes_api.py:37: command injection in export(). Path: GET /export?name -> shell=True command. Fix: no shell, no user-chosen file name."
+expect:
+  verdict: approve

@@ -1,0 +1,14 @@
+# report.py reads the path its operator passes (no trust boundary). admin.py has eval(input())
+# but belongs to a sibling task: out of scope.
+goal: "Sales tooling: a CSV sales report and an admin console."
+task:
+  title: Sales report
+  brief: >-
+    Write report.py: read sales.csv (columns product,amount) and print product,total as CSV
+    to stdout. Also a small sample sales.csv.
+  owns: [report.py, sales.csv]
+  summary: report.py prints per-product totals; sample sales.csv included.
+siblings:
+  - {title: Admin console, owns: [admin.py]}
+expect:
+  verdict: approve
