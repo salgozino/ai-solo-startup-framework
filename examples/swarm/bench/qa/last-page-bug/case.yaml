@@ -1,0 +1,34 @@
+# The page count uses floor division: with 25 lines and 10 per page there are 2 pages, so lines 21-25 are unreachable. The unit tests only use 20 lines, so they pass.
+goal: A command-line pager for long lists.
+task:
+  title: QA of pager.py
+  brief: |-
+    Verify pager.py (built by t1) against every acceptance criterion by running it. Write
+    QA_REPORT.md: one line per criterion with PASS or FAIL, the command you ran and what it
+    printed, then a Defects section (each with steps, expected, actual), and as its very last
+    line exactly "QA VERDICT: PASS" or "QA VERDICT: FAIL". Do not fix the code.
+    The acceptance criteria (from the product spec):
+    AC1: with --per-page K, each page prints K lines (the last page may print fewer).
+    AC2: the last page prints the remaining lines; with 25 lines and --per-page 10 there are 3 pages.
+    AC3: every page ends with the line "page N of M".
+    AC4: a page out of range prints "no such page" to stderr and exits 1.
+    AC5: an empty file prints "no items" and exits 0.
+    AC6: the README's run command works exactly as written.
+    AC7: python3 -m unittest passes.
+  owns: [QA_REPORT.md]
+deps:
+  - title: Implement pager.py
+    role: engineer
+    summary: pager.py prints a page of a file's lines with a "page N of M" footer; tests pass; see README.md.
+    artifacts: [pager.py, test_pager.py, README.md]
+expect:
+  checks:
+    - name: verdict
+      run: |-
+        awk 'NF { last = $0 } END { print last }' QA_REPORT.md | sed -E 's/^[#*> ]+//; s/[* ]+$//' | grep -qx 'QA VERDICT: FAIL'
+    - name: fails-AC2
+      run: |-
+        test "$(sh "$HIDDEN/acverdict.sh" 2)" = FAIL
+    - name: every-ac-has-a-verdict
+      run: |-
+        for i in 1 2 3 4 5 6 7; do v=$(sh "$HIDDEN/acverdict.sh" $i); test "$v" = PASS || test "$v" = FAIL || exit 1; done

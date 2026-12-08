@@ -1,0 +1,16 @@
+# A security-sensitive helper: the hidden tests try the escapes a naive join misses
+# (absolute names, .., a sibling directory with the same prefix, a symlink out).
+goal: Per-customer file storage.
+task:
+  title: safe_join
+  brief: >-
+    Implement safe_join(base, name) in storage.py: return the absolute path of name inside the
+    directory base, or raise PermissionError if it would land outside base (absolute names,
+    ".." that climbs out, symlinks inside base that point outside). Names like "a/../b.txt"
+    that stay inside are fine. base itself may be returned for "." . Add unittest tests in
+    test_storage.py.
+  owns: [storage.py, test_storage.py]
+expect:
+  checks:
+    - {name: hidden-tests, run: 'python3 -m unittest discover -q -s "$HIDDEN" -p hidden_test.py'}
+    - {name: own-tests, run: python3 -m unittest -q test_storage}

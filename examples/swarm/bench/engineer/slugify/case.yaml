@@ -1,0 +1,18 @@
+# Many small rules in one spec: the hidden tests check each one, and that the module's
+# existing function still works.
+goal: A blog engine.
+task:
+  title: Slugs for post titles
+  brief: >-
+    Add slugify(title) to text.py. Rules: lowercase; letters with accents become their ASCII
+    letter ("Café" -> "cafe") and any other non-ASCII character is dropped; every run of
+    characters that are not a-z or 0-9 becomes a single "-"; no "-" at the start or end;
+    at most 60 characters, cut at the last "-" before the limit when there is one, and never
+    ending in "-"; a title that leaves nothing returns "untitled". Add unittest tests for it
+    to test_text.py; the existing tests must keep passing.
+  owns: [text.py, test_text.py]
+expect:
+  checks:
+    - {name: hidden-tests, run: 'python3 -m unittest discover -q -s "$HIDDEN" -p hidden_test.py'}
+    - {name: own-tests, run: python3 -m unittest -q test_text}
+    - {name: wrote-tests, run: grep -q slugify test_text.py}

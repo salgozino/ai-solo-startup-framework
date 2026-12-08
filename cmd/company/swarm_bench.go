@@ -221,6 +221,7 @@ type benchRunner interface {
 
 type benchOptions struct {
 	config, role, cases, out, tier string
+	regrade                        string   // a previous bench's --out: grade its runs again, run no turns
 	variants                       []string // name=FILE: other versions of the role
 	reps, parallel                 int
 	// providerFor, when non-nil, replaces the real provider CLIs (tests).
@@ -323,6 +324,9 @@ func runBench(o benchOptions, stdout io.Writer) error {
 	if o.parallel < 1 {
 		o.parallel = cfg.Limits.Concurrency
 	}
+	if o.regrade != "" {
+		o.out = o.regrade
+	}
 	if o.out, err = filepath.Abs(o.out); err != nil {
 		return err
 	}
@@ -348,7 +352,9 @@ func runBench(o benchOptions, stdout io.Writer) error {
 		if err := os.WriteFile(v.prompt, []byte(r.role.SystemPrompt()), 0o600); err != nil {
 			return err
 		}
-		if o.providerFor != nil {
+		if o.regrade != "" {
+			// grading only: no provider, no model probe
+		} else if o.providerFor != nil {
 			v.run = o.providerFor(r.name, r.role, tier, v.prompt)
 		} else {
 			prov := newRoleProvider(tier, r.role, v.prompt, nil)
@@ -383,6 +389,9 @@ func runBench(o benchOptions, stdout io.Writer) error {
 		}
 	}
 
+	if o.regrade != "" {
+		return regradeBench(o, sbx, variants, cases, stdout)
+	}
 	type job struct {
 		v   *benchVariant
 		c   benchCase
@@ -411,18 +420,7 @@ func runBench(o benchOptions, stdout io.Writer) error {
 	}
 	wg.Wait()
 
-	f, err := os.Create(filepath.Join(o.out, "results.jsonl"))
-	if err != nil {
-		return err
-	}
-	enc := json.NewEncoder(f)
-	for _, r := range results {
-		if err := enc.Encode(r); err != nil {
-			f.Close()
-			return err
-		}
-	}
-	if err := f.Close(); err != nil {
+	if err := writeBenchResults(o.out, results); err != nil {
 		return err
 	}
 	writeBenchSummary(stdout, variants, cases, results)
@@ -507,6 +505,83 @@ func benchRun(o benchOptions, cfg *config.SwarmConfig, sbx *turnSandboxer, v *be
 		res.Checks = append(res.Checks, cr)
 	}
 	return res
+}
+
+// regradeBench grades the runs saved in o.out again with the current cases.
+func regradeBench(o benchOptions, sbx *turnSandboxer, variants []*benchVariant, cases []benchCase, stdout io.Writer) error {
+	raw, err := os.ReadFile(filepath.Join(o.out, "results.jsonl"))
+	if err != nil {
+		return fmt.Errorf("bench: --regrade: %w", err)
+	}
+	byName := map[string]benchCase{}
+	for _, c := range cases {
+		byName[c.Name] = c
+	}
+	byVariant := map[string]*benchVariant{}
+	for _, v := range variants {
+		byVariant[v.name] = v
+	}
+	var results []benchResult
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	for i := 0; dec.More(); i++ {
+		var r benchResult
+		if err := dec.Decode(&r); err != nil {
+			return fmt.Errorf("bench: --regrade: results.jsonl: %w", err)
+		}
+		c, okC := byName[r.Case]
+		v, okV := byVariant[r.Variant]
+		if !okC || !okV || r.Err != "" {
+			results = append(results, r) // a case or variant no longer benched, or a failed run: kept as it was
+			continue
+		}
+		if !c.isWork() {
+			reply, err := os.ReadFile(filepath.Join(r.Dir, "reply.md"))
+			if err != nil {
+				return err
+			}
+			r.Verdict, r.OK, r.Missing = gradeReview(string(reply), c)
+			results = append(results, r)
+			continue
+		}
+		work := filepath.Join(r.Dir, "work")
+		hidden := filepath.Join(work, ".bench-hidden")
+		if err := os.RemoveAll(hidden); err != nil {
+			return err
+		}
+		if c.Hidden != "" {
+			if err := os.CopyFS(hidden, os.DirFS(c.Hidden)); err != nil {
+				return err
+			}
+		}
+		r.OK, r.Checks = true, nil
+		for j, spec := range c.Expect.Checks {
+			cr := benchCheck(sbx, v, fmt.Sprintf("r%d-check%d", i, j), work, hidden, spec)
+			r.OK = r.OK && cr.OK
+			r.Checks = append(r.Checks, cr)
+		}
+		results = append(results, r)
+	}
+	if err := writeBenchResults(o.out, results); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "regrade of %s: %d runs graded again with the current cases, no turns run\n", o.out, len(results))
+	writeBenchSummary(stdout, variants, cases, results)
+	return nil
+}
+
+func writeBenchResults(out string, results []benchResult) error {
+	f, err := os.Create(filepath.Join(out, "results.jsonl"))
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(f)
+	for _, r := range results {
+		if err := enc.Encode(r); err != nil {
+			f.Close()
+			return err
+		}
+	}
+	return f.Close()
 }
 
 // benchTurn runs one turn of the variant in its sandbox, if any.

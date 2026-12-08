@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/salgozino/ai-solo-startup-framework/config"
@@ -453,5 +454,138 @@ func TestBenchCheck_RunsInTheSandbox(t *testing.T) {
 	}
 	if ok := benchCheck(sbx, v, "b0-check1", work, "", benchCheckSpec{Name: "ok", Run: "true"}); !ok.OK {
 		t.Errorf("a passing check: %+v", ok)
+	}
+}
+
+// Every shipped work case proves itself: its checks fail on the starting files and pass on
+// its reference solution (reference/ copied over files/). A case whose checks pass without
+// any work, or that no correct solution passes, would measure nothing.
+func TestBenchExample_WorkCasesAreValid(t *testing.T) {
+	for _, tool := range []string{"python3", "node"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is not installed", tool)
+		}
+	}
+	for _, set := range []string{"engineer", "qa"} {
+		cases, err := loadBenchCases("../../examples/swarm/bench/" + set)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range cases {
+			t.Run(set+"/"+c.Name, func(t *testing.T) {
+				if !c.isWork() {
+					t.Fatal("a work-role case set holds a reviewer case")
+				}
+				if _, err := benchWorkPrompt(set, c); err != nil {
+					t.Fatal(err)
+				}
+				ref := filepath.Join(filepath.Dir(c.Files), "reference")
+				if _, err := os.Stat(ref); err != nil {
+					t.Fatalf("a work case needs reference/ (a correct solution): %v", err)
+				}
+				run := func(withRef bool) []benchCheckResult {
+					work := filepath.Join(t.TempDir(), "work")
+					if err := os.CopyFS(work, os.DirFS(c.Files)); err != nil {
+						t.Fatal(err)
+					}
+					if withRef {
+						if err := copyOver(work, ref); err != nil {
+							t.Fatal(err)
+						}
+					}
+					hidden := filepath.Join(work, ".bench-hidden")
+					if c.Hidden != "" {
+						if err := os.CopyFS(hidden, os.DirFS(c.Hidden)); err != nil {
+							t.Fatal(err)
+						}
+					}
+					var out []benchCheckResult
+					for _, spec := range c.Expect.Checks {
+						out = append(out, benchCheck(nil, &benchVariant{}, "", work, hidden, spec))
+					}
+					return out
+				}
+				failed := false
+				for _, r := range run(false) {
+					failed = failed || !r.OK
+				}
+				if !failed {
+					t.Error("every check passes on the starting files: the case measures nothing")
+				}
+				for _, r := range run(true) {
+					if !r.OK {
+						t.Errorf("check %s fails on the reference solution:\n%s", r.Name, r.Output)
+					}
+				}
+			})
+		}
+	}
+}
+
+// copyOver copies the files of src over dst, replacing those that exist.
+func copyOver(dst, src string) error {
+	return filepath.WalkDir(src, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		os.MkdirAll(filepath.Dir(filepath.Join(dst, rel)), 0o755)
+		return os.WriteFile(filepath.Join(dst, rel), b, 0o644)
+	})
+}
+
+// --regrade grades the runs a bench left in DIR again with the cases as they are now: fixing
+// a case's checks must not cost another paid run.
+func TestBench_RegradeUsesTheSavedRunsAndTheCurrentCases(t *testing.T) {
+	cfgPath, cases, baseline := workBenchFixture(t)
+	var calls atomic.Int32
+	fake := func(variant string, role *swarm.Role, tier config.SwarmTier, promptPath string) benchRunner {
+		return providerFunc(func(ctx context.Context, _, _ string) (port.ProviderResult, error) {
+			calls.Add(1)
+			if variant == "library" {
+				os.WriteFile(filepath.Join(port.WorkDir(ctx), "calc.py"), []byte("def add(a, b): return a + b\n"), 0o600)
+			}
+			return port.ProviderResult{Output: "done", Usage: port.Usage{CostUSD: 0.5}}, nil
+		})
+	}
+	out := t.TempDir()
+	o := benchOptions{config: cfgPath, role: "eng-x", cases: cases, variants: []string{"old=" + baseline}, reps: 1, out: out, providerFor: fake}
+	if err := runBench(o, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	// the case changes: the check now wants a docstring nobody wrote
+	yamlPath := filepath.Join(cases, "add", "case.yaml")
+	raw, _ := os.ReadFile(yamlPath)
+	os.WriteFile(yamlPath, []byte(strings.Replace(string(raw), `run: grep -q "def add" calc.py`, `run: grep -q '"""' calc.py`, 1)), 0o600)
+	calls.Store(0)
+	var stdout bytes.Buffer
+	o.regrade = out
+	if err := runBench(o, &stdout); err != nil {
+		t.Fatal(err)
+	}
+	if n := calls.Load(); n != 0 {
+		t.Errorf("--regrade ran %d turns; it must run none", n)
+	}
+	for _, want := range []string{"regrade", "library  add    0/1      x:has-add", "library  total  0/1      cost $0.50"} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("summary lacks %q:\n%s", want, stdout.String())
+		}
+	}
+	var n int
+	raw, _ = os.ReadFile(filepath.Join(out, "results.jsonl"))
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		var r benchResult
+		json.Unmarshal([]byte(line), &r)
+		if r.Variant == "library" && r.OK {
+			t.Errorf("results.jsonl keeps the old grade: %s", line)
+		}
+		n++
+	}
+	if n != 2 {
+		t.Errorf("results.jsonl has %d lines", n)
 	}
 }
