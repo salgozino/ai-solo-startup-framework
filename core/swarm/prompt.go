@@ -7,21 +7,51 @@ import (
 
 // prompt builds the input of one turn. Callers hold k.mu.
 func (k *Kernel) prompt(t *Task, resume bool) string {
-	var b strings.Builder
-	role := k.role(t)
 	if t.Kind == KindReview {
 		return ReviewPrompt(k.reviewView(t))
 	}
-	fmt.Fprintf(&b, "You are agent %s (role %s) in swarm %s. Your task id is %s.\n", t.Agent, t.Role, k.st.Swarm, t.ID)
-	fmt.Fprintf(&b, "\n## Swarm goal\n%s\n", k.st.Goal)
-	if t.Parent != "" {
-		fmt.Fprintf(&b, "\n## Your task: %s\n%s\n\nPaths you own (write nowhere else): %s\n", t.Title, t.Brief, strings.Join(t.Outputs, ", "))
-	}
-	if len(t.Deps) > 0 {
-		b.WriteString("\n## Results of the tasks yours depends on (their files are in your directory)\n")
-		for _, dep := range t.Deps {
-			b.WriteString(taskLine(k.st.Tasks[dep]) + "\n")
-		}
+	return WorkPrompt(k.turnView(t, resume))
+}
+
+// Turn modes of a work task.
+const (
+	TurnWork  = "work"  // a worker, or a delegator at the last level: does the work itself
+	TurnPlan  = "plan"  // a delegator's first turn: creates the tasks of this phase
+	TurnJudge = "judge" // a delegator resumed with its tasks' results
+)
+
+// TurnView is everything a work turn's prompt shows.
+type TurnView struct {
+	Agent, Role, Swarm, TaskID, Goal string
+	// Delegated is true for every task but the root: it has a brief and owns paths.
+	Delegated       bool
+	Title, Brief    string
+	Outputs         []string
+	DepResults      []string // one line block per dependency (taskLine)
+	Resume          bool
+	Earlier, Latest []string // a resumed delegator's tasks (taskLine)
+	Feedback        []string
+	Inbox           []Msg
+	Mode            string
+	Turns, MaxTurns int
+	Tasks, MaxTasks int
+	LastLevel       bool   // a planner whose tasks are the swarm's last level
+	SeedRules       string // the seeded-repository rules, already rendered
+	ExtraRules      []string
+	AllowedActions  []string
+}
+
+// turnView builds the view of work task t from the kernel state. Callers hold k.mu.
+func (k *Kernel) turnView(t *Task, resume bool) TurnView {
+	role := k.role(t)
+	lim := k.st.Limits
+	v := TurnView{Agent: t.Agent, Role: t.Role, Swarm: k.st.Swarm, TaskID: t.ID, Goal: k.st.Goal,
+		Delegated: t.Parent != "", Title: t.Title, Brief: t.Brief, Outputs: t.Outputs, Resume: resume,
+		Feedback: t.Feedback, Inbox: t.Inbox, Turns: t.Turns, MaxTurns: k.maxTurns(t), Tasks: len(k.st.Tasks),
+		MaxTasks: lim.MaxTasks, LastLevel: lim.MaxDepth-t.Depth <= 1, ExtraRules: k.cfg.ExtraRules,
+		AllowedActions: role.AllowedActions}
+	for _, dep := range t.Deps {
+		v.DepResults = append(v.DepResults, taskLine(k.st.Tasks[dep]))
 	}
 	if resume {
 		// Every task it ever created, not only the last batch: a lead that sees only the
@@ -31,54 +61,84 @@ func (k *Kernel) prompt(t *Task, resume bool) string {
 		for _, c := range t.WaitOn {
 			latest[c] = true
 		}
-		var earlier, now []string
 		for _, id := range k.st.Order {
 			c := k.st.Tasks[id]
 			if c.Parent != t.ID || c.Kind != KindWork {
 				continue
 			}
 			if latest[id] {
-				now = append(now, taskLine(c))
+				v.Latest = append(v.Latest, taskLine(c))
 			} else {
-				earlier = append(earlier, taskLine(c))
+				v.Earlier = append(v.Earlier, taskLine(c))
 			}
 		}
-		if len(earlier) > 0 {
-			b.WriteString("\n## Tasks you delegated in earlier turns (already settled; do not redo what is done)\n" + strings.Join(earlier, "\n") + "\n")
+	}
+	delegates := role.CanDelegate && t.Depth < lim.MaxDepth
+	switch {
+	case delegates && resume:
+		v.Mode = TurnJudge
+	case delegates:
+		v.Mode = TurnPlan
+	default:
+		v.Mode = TurnWork
+	}
+	var seed strings.Builder
+	k.seedRules(&seed, t, delegates && !resume)
+	v.SeedRules = seed.String()
+	return v
+}
+
+// WorkPrompt is the input of a work turn: the task, what it depends on, and the rules of
+// its mode.
+func WorkPrompt(v TurnView) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "You are agent %s (role %s) in swarm %s. Your task id is %s.\n", v.Agent, v.Role, v.Swarm, v.TaskID)
+	fmt.Fprintf(&b, "\n## Swarm goal\n%s\n", v.Goal)
+	if v.Delegated {
+		fmt.Fprintf(&b, "\n## Your task: %s\n%s\n\nPaths you own (write nowhere else): %s\n", v.Title, v.Brief, strings.Join(v.Outputs, ", "))
+	}
+	if len(v.DepResults) > 0 {
+		b.WriteString("\n## Results of the tasks yours depends on (their files are in your directory)\n")
+		for _, line := range v.DepResults {
+			b.WriteString(line + "\n")
 		}
-		b.WriteString("\n## The tasks you delegated last have finished (their files are in your directory)\n" + strings.Join(now, "\n") + "\n")
 	}
-	if len(t.Feedback) > 0 {
-		b.WriteString("\n## Feedback you must address\n- " + strings.Join(t.Feedback, "\n- ") + "\n")
+	if v.Resume {
+		if len(v.Earlier) > 0 {
+			b.WriteString("\n## Tasks you delegated in earlier turns (already settled; do not redo what is done)\n" + strings.Join(v.Earlier, "\n") + "\n")
+		}
+		b.WriteString("\n## The tasks you delegated last have finished (their files are in your directory)\n" + strings.Join(v.Latest, "\n") + "\n")
 	}
-	writeInbox(&b, t)
+	if len(v.Feedback) > 0 {
+		b.WriteString("\n## Feedback you must address\n- " + strings.Join(v.Feedback, "\n- ") + "\n")
+	}
+	writeMsgs(&b, v.Inbox)
 	b.WriteString("\n## Rules\n")
-	if t.Parent != "" {
+	if v.Delegated {
 		b.WriteString("- Only the paths you own are kept. Anything you create or change elsewhere is discarded when your turn ends; if you need a file you do not own, say so in your summary.\n")
 	}
 	b.WriteString("- The current directory is your workspace. Results travel as files: put the substance in files and pass their paths; keep summaries to 2-4 sentences.\n")
-	lim := k.st.Limits
-	switch {
-	case role.CanDelegate && t.Depth < lim.MaxDepth && resume:
+	switch v.Mode {
+	case TurnJudge:
 		fmt.Fprintf(&b, "- Judge the results above. Either call %s for follow-up work that is really needed, or call %s with the final summary and artifact paths. Not both in one turn.\n", ToolCreateTasks, ToolCompleteTask)
-		fmt.Fprintf(&b, "- You have used %d of your %d turns, and the swarm holds %d of %d tasks.\n", t.Turns, k.maxTurns(t), len(k.st.Tasks), lim.MaxTasks)
-	case role.CanDelegate && t.Depth < lim.MaxDepth:
+		fmt.Fprintf(&b, "- You have used %d of your %d turns, and the swarm holds %d of %d tasks.\n", v.Turns, v.MaxTurns, v.Tasks, v.MaxTasks)
+	case TurnPlan:
 		fmt.Fprintf(&b, "- You delegate. Call %s to see the roles, then call %s ONCE with every task of this phase: deps for ordering, outputs for the paths each task exclusively owns, review_by for a review panel on key deliverables. Your turn then ends and you are resumed with the results.\n", ToolListLibrary, ToolCreateTasks)
 		b.WriteString("- Either hand a whole workstream to a lead or staff it directly yourself, never both: a lead creates its own workers.\n")
 		b.WriteString("- Each brief states the objective, the exact output files, and the boundaries. Scale the plan to the goal: a small goal needs few tasks.\n")
-		fmt.Fprintf(&b, "- The swarm holds %d of %d tasks.\n", len(k.st.Tasks), lim.MaxTasks)
-		if lim.MaxDepth-t.Depth <= 1 {
+		fmt.Fprintf(&b, "- The swarm holds %d of %d tasks.\n", v.Tasks, v.MaxTasks)
+		if v.LastLevel {
 			b.WriteString("- The tasks you create are the swarm's last level: staff them with worker roles only, not with leads.\n")
 		}
 	default:
 		fmt.Fprintf(&b, "- Do the work yourself, then call %s exactly once with a short summary and the artifact paths. A turn that ends without it is discarded.\n", ToolCompleteTask)
 	}
-	k.seedRules(&b, t, role.CanDelegate && t.Depth < lim.MaxDepth && !resume)
-	for _, rule := range k.cfg.ExtraRules {
+	b.WriteString(v.SeedRules)
+	for _, rule := range v.ExtraRules {
 		b.WriteString("- " + rule + "\n")
 	}
-	if len(role.AllowedActions) > 0 {
-		fmt.Fprintf(&b, "- Actions you may request: %s. They are checked by the risk policy and may need the human's approval; a request is not a result.\n", strings.Join(role.AllowedActions, ", "))
+	if len(v.AllowedActions) > 0 {
+		fmt.Fprintf(&b, "- Actions you may request: %s. They are checked by the risk policy and may need the human's approval; a request is not a result.\n", strings.Join(v.AllowedActions, ", "))
 	}
 	return b.String()
 }
