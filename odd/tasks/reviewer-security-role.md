@@ -62,3 +62,23 @@ and verdict format. Domain knowledge lives in a skill (`appsec-review`, see `rol
   skill is worth needs cases where the references matter: `tarfile.extractall` without a filter,
   `startsWith(base)` without the separator, `yaml.load`, a JWT decoded without verification, SSRF behind
   a host check.
+- L6 (evidence, the Go bench, sandbox on, claude-haiku-4-5, 10 cases x 3 reps): six cases were added
+  where the skill's references should matter (tar extraction without a filter, `startsWith` without the
+  separator, `jwt.decode` without verification, SSRF behind a localhost blocklist, a hardened service
+  whose risky-looking sinks are all safe, and a rework whose objections are fixed).
+  | variant | correct | cost |
+  |---|---|---|
+  | library (new role + skill) | 29/30 | $1.57 |
+  | noskill (same role, no `skills:`) | 29/30 | $1.73 |
+  | old (master stub) | 24/30 | $0.67 |
+  The skill was read in 2 of 30 runs, and removing it changes nothing: Haiku 4.5 already knows these
+  sinks, and even the old stub catches all five vulnerable cases. The stub loses on false positives
+  (decoys, argv, the hardened service). The role's gain is in what NOT to block. Conclusion: well-known
+  appsec gains nothing from a skill. Skills should carry what a model cannot know: the company's own
+  policies, threat model, internal APIs and stack conventions. The appsec skill stays, because listing it
+  costs almost nothing, but its value is unproven.
+- L7 (fix): the misses on the hardened service were all resource exhaustion (a decompression bomb, an
+  unhandled exception) raised to HIGH. The role said nothing about DoS. It now treats resource exhaustion
+  by a user the brief already lets in as a note, and blocks only when one cheap request from outside takes
+  the service down. A re-run of 6 reps: clean-hardened 6/6 approve, and tar-slip-upload still 6/6
+  changes_requested ($1.18).

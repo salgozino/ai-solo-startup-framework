@@ -28,6 +28,7 @@ Only a CRITICAL or HIGH finding that meets all three conditions: the deliverable
 - Placeholder or test credentials (`changeme`, `sk_test_...`, values in tests, fixtures or `.env.example`).
 - Weak hashes or randomness used for non-security purposes: cache keys, checksums, sample data, display ids.
 - A local tool doing what its operator asked: `tool /etc/passwd` reading that file, or an output path the operator chose being written. No boundary is crossed.
+- Resource exhaustion (large inputs, decompression bombs, an unhandled exception that fails one request) by a user the brief already lets in. It blocks only when one cheap request from outside takes the whole service down for everyone.
 - A dependency you merely suspect. Cite the known-vulnerable version or do not mention it.
 - Anything outside the paths the task owns, or that existed before the task.
 - Correctness, performance and style problems with no security impact: other panels cover those.
