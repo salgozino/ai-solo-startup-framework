@@ -42,3 +42,8 @@ runs. Branch `feat/role-bench`, stacked on `feat/reviewer-security-role`.
 - L3 (incident): `--reps 0` is clamped to 1, so a "dry run" with it started real model calls. Two runs
   completed (about $0.08) before the shell timeout killed it. The shipped cases are now checked by
   `TestBenchExample_CasesLoadAndBuild`, at no cost.
+- L4 (incident): GitHub push protection rejected the push. The decoy key in two cases was Stripe's
+  public docs test key, which matches the Stripe secret pattern. It was replaced with
+  `sk_test_placeholder` and the commit rewritten before publishing, not allowlisted. The L6 numbers in
+  reviewer-security-role.md were measured with the old decoy. Both are placeholders in a test file,
+  with the same role in the case.
