@@ -18,6 +18,7 @@ type Option func(*options)
 // options holds the resolved construction-time configuration for a Server.
 type options struct {
 	logger *slog.Logger
+	swarm  SwarmBoard
 }
 
 // defaultOptions returns the configuration used when no Option is supplied.

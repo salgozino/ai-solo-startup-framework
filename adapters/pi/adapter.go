@@ -135,6 +135,9 @@ type Options struct {
 	AgentName string
 	// PolicyActionKinds is returned by Capabilities().ActionKinds.
 	PolicyActionKinds []string
+	// BuiltinTools are the pi built-in tools the agent gets, as the first entries of the
+	// --tools allowlist. Empty means all four: read, bash, edit, write.
+	BuiltinTools []string
 	// ContextBudget is returned by Capabilities().ContextBudget.
 	ContextBudget int
 	TokenLifetime time.Duration // overrides defaultMintTimeout when non-zero (test-only knob)
@@ -165,6 +168,7 @@ type Adapter struct {
 	tenant            string
 	mcpAgentName      string
 	policyActionKinds []string
+	builtinTools      []string
 	contextBudget     int
 	tokenLifetime     time.Duration
 	mcpHealthCheck    func() error
@@ -214,6 +218,7 @@ func New(piBin string, opts Options, model string, systemPromptPath string, exte
 		tenant:            opts.Tenant,
 		mcpAgentName:      opts.AgentName,
 		policyActionKinds: opts.PolicyActionKinds,
+		builtinTools:      opts.BuiltinTools,
 		contextBudget:     opts.ContextBudget,
 		tokenLifetime:     lifetime,
 		mcpHealthCheck:    opts.MCPHealthCheck,
@@ -292,6 +297,7 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 
 	cmd := exec.CommandContext(ctx, a.piBin, args...) //nolint:gosec // argv slice, no shell
 	cmd.Stdin = strings.NewReader(input)
+	cmd.Dir = port.WorkDir(ctx)
 	configureProcessTree(cmd)
 	cmd.WaitDelay = killWaitDelay
 	if mcpEnv != nil {
@@ -309,6 +315,7 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 	if err := cmd.Start(); err != nil {
 		return port.ProviderResult{}, fmt.Errorf("pi: start: %w", err)
 	}
+	port.ObserveProcess(ctx, cmd.Process.Pid)
 
 	// Consume the WHOLE stdout line by line (so a failure past the cap is still seen and the
 	// child never blocks on a full pipe). Reads until EOF (process exit) — never waits on a
@@ -327,23 +334,26 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 		case <-parseDone:
 		}
 	}()
-	parsed, readErr := parseStream(stdout, a.limit)
+	parsed, readErr := parseStream(stdout, a.limit, func(u port.Usage) { port.ObserveUsage(ctx, u) },
+		func(e port.TranscriptEntry) { port.ObserveTranscript(ctx, e) })
 	close(parseDone)
 
+	// Every error return below still carries the usage read so far: a turn that is killed
+	// or fails has already spent what the CLI reported.
 	waitErr := cmd.Wait()
 
 	if ctx.Err() != nil {
-		return port.ProviderResult{}, fmt.Errorf("pi: deadline exceeded: %w", ctx.Err())
+		return port.ProviderResult{Usage: parsed.usage}, fmt.Errorf("pi: deadline exceeded: %w", ctx.Err())
 	}
 	if waitErr != nil {
-		return port.ProviderResult{}, fmt.Errorf("pi: %w\nstderr: %s\nstdout: %s", waitErr, stderrBuf.String(), parsed.raw)
+		return port.ProviderResult{Usage: parsed.usage}, fmt.Errorf("pi: %w\nstderr: %s\nstdout: %s", waitErr, stderrBuf.String(), parsed.raw)
 	}
 	if readErr != nil {
-		return port.ProviderResult{}, fmt.Errorf("pi: read output: %w", readErr)
+		return port.ProviderResult{Usage: parsed.usage}, fmt.Errorf("pi: read output: %w", readErr)
 	}
 	// Failure detection runs regardless of truncation.
 	if parsed.failure != "" {
-		return port.ProviderResult{}, fmt.Errorf("pi: model call failed: %s\nstderr: %s", parsed.failure, stderrBuf.String())
+		return port.ProviderResult{Usage: parsed.usage}, fmt.Errorf("pi: model call failed: %s\nstderr: %s", parsed.failure, stderrBuf.String())
 	}
 
 	output, truncated := parsed.text, parsed.textTruncated
@@ -358,7 +368,7 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 		output = TruncationMarker + " " + output
 	}
 
-	result := port.ProviderResult{Output: output}
+	result := port.ProviderResult{Output: output, Usage: parsed.usage}
 	if handle != nil {
 		// Sink is authoritative: ActionIntents come only from the MCP server's sink,
 		// never from parsing tool calls out of the stream above.
@@ -393,6 +403,9 @@ func (a *Adapter) requireProbed() error {
 // Tools a server adds after the probe are therefore not callable.
 func (a *Adapter) toolsAllowlist(withFramework bool) string {
 	parts := []string{"read,bash,edit,write"}
+	if len(a.builtinTools) > 0 {
+		parts = []string{strings.Join(a.builtinTools, ",")}
+	}
 	if withFramework {
 		parts = append(parts, frameworkTools(a.policyActionKinds)...)
 	}
@@ -445,26 +458,45 @@ type streamEvent struct {
 
 type streamMessage struct {
 	Role         string         `json:"role"`
+	ToolName     string         `json:"toolName"` // toolResult messages
+	IsError      bool           `json:"isError"`  // toolResult messages
 	Content      []contentBlock `json:"content"`
 	StopReason   string         `json:"stopReason"`
 	ErrorMessage string         `json:"errorMessage"`
+	Usage        *streamUsage   `json:"usage"`
 }
 
-// contentBlock is one element of a message's content. Only "text" blocks are extracted;
-// thinking and toolCall blocks are deliberately ignored (ActionIntents come from the sink).
+// streamUsage is the usage object of an assistant message_end (verified on pi 1.6.0).
+type streamUsage struct {
+	Input     int64 `json:"input"`
+	Output    int64 `json:"output"`
+	CacheRead int64 `json:"cacheRead"`
+	Cost      struct {
+		Total float64 `json:"total"`
+	} `json:"cost"`
+}
+
+// contentBlock is one element of a message's content. Only "text" blocks become Output;
+// toolCall blocks (name, arguments) are read for the transcript only, never for intents
+// (ActionIntents come from the sink). Thinking blocks are never read.
 type contentBlock struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
+	Type      string          `json:"type"`
+	Text      string          `json:"text"`
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments"`
 }
 
 // streamResult is what parseStream extracted from a pi stdout stream.
 type streamResult struct {
-	text          string // assistant text blocks in stream order, capped at limit bytes
-	textTruncated bool   // extracted text exceeded limit
-	failure       string // errorMessage when the LAST assistant message_end errored/aborted
-	recognised    bool   // at least one line was a JSON object with a non-empty "type"
-	raw           []byte // first limit bytes of stdout, for the raw-text fallback
-	rawTruncated  bool   // stdout exceeded limit
+	text          string     // assistant text blocks in stream order, capped at limit bytes
+	textTruncated bool       // extracted text exceeded limit
+	failure       string     // errorMessage when the LAST assistant message_end errored/aborted
+	recognised    bool       // at least one line was a JSON object with a non-empty "type"
+	raw           []byte     // first limit bytes of stdout, for the raw-text fallback
+	rawTruncated  bool       // stdout exceeded limit
+	usage         port.Usage // summed over every assistant message_end
+	onUsage       func(port.Usage)
+	onStep        func(port.TranscriptEntry)
 }
 
 // parseStream reads r to EOF line by line. It extracts, in stream order, the text blocks of
@@ -477,8 +509,13 @@ type streamResult struct {
 // recognised reports whether at least one line was a JSON object with a non-empty "type".
 // When true the extracted text is authoritative even when empty; when false the caller
 // falls back to the raw output.
-func parseStream(r io.Reader, limit int64) (streamResult, error) {
+//
+// onUsage, when non-nil, is called with the usage of each assistant message_end as it is
+// read, so the caller can account for it before the process ends. onStep, when non-nil, is
+// called with each step of the turn (text, tool call, tool result) for the transcript.
+func parseStream(r io.Reader, limit int64, onUsage func(port.Usage), onStep func(port.TranscriptEntry)) (streamResult, error) {
 	var res streamResult
+	res.onUsage, res.onStep = onUsage, onStep
 	var text strings.Builder
 	br := bufio.NewReaderSize(r, 64<<10)
 	var line []byte
@@ -542,8 +579,36 @@ func (res *streamResult) handleLine(line []byte, text *strings.Builder, limit in
 		return
 	}
 	res.recognised = true
+	if ev.Type == "message_end" && ev.Message != nil && ev.Message.Role == "toolResult" && res.onStep != nil {
+		var out strings.Builder
+		for _, b := range ev.Message.Content {
+			if b.Type == "text" {
+				out.WriteString(b.Text)
+			}
+		}
+		res.onStep(port.TranscriptEntry{TS: time.Now(), Kind: port.TranscriptToolResult, Tool: ev.Message.ToolName, Output: out.String(), IsError: ev.Message.IsError})
+	}
 	if ev.Type != "message_end" || ev.Message == nil || ev.Message.Role != "assistant" {
 		return
+	}
+	if res.onStep != nil {
+		for _, b := range ev.Message.Content {
+			switch b.Type {
+			case "toolCall":
+				res.onStep(port.TranscriptEntry{TS: time.Now(), Kind: port.TranscriptToolCall, Tool: b.Name, Input: compactJSON(b.Arguments)})
+			case "text":
+				if strings.TrimSpace(b.Text) != "" {
+					res.onStep(port.TranscriptEntry{TS: time.Now(), Kind: port.TranscriptText, Text: b.Text})
+				}
+			}
+		}
+	}
+	if u := ev.Message.Usage; u != nil {
+		inc := port.Usage{InputTokens: u.Input, OutputTokens: u.Output, CacheReadTokens: u.CacheRead, CostUSD: u.Cost.Total}
+		res.usage = res.usage.Add(inc)
+		if res.onUsage != nil {
+			res.onUsage(inc)
+		}
 	}
 	for _, block := range ev.Message.Content {
 		if block.Type != "text" {
@@ -569,6 +634,19 @@ func (res *streamResult) handleLine(line []byte, text *strings.Builder, limit in
 			res.failure = "stopReason " + sr
 		}
 	}
+}
+
+// compactJSON re-encodes raw JSON with sorted keys and no spaces; invalid JSON is kept as is.
+func compactJSON(raw json.RawMessage) string {
+	var v any
+	if len(raw) == 0 || json.Unmarshal(raw, &v) != nil {
+		return string(raw)
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return string(raw)
+	}
+	return string(b)
 }
 
 // thinkingSuffixes are the trailing ":<level>" values pi accepts on a model spec.

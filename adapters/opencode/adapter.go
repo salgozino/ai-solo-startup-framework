@@ -234,6 +234,7 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 	args = append(args, effectiveInput)
 
 	cmd := exec.CommandContext(ctx, a.opencodeBin, args...) //nolint:gosec // argv slice, no shell
+	cmd.Dir = port.WorkDir(ctx)
 	if mcpEnv != "" {
 		// Subprocess-scoped only — never os.Setenv, never touches persisted config
 		// (design Threat matrix: "OPENCODE_CONFIG_CONTENT scoped to that process env").
@@ -255,6 +256,7 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 	if err := cmd.Start(); err != nil {
 		return port.ProviderResult{}, fmt.Errorf("opencode: start: %w", err)
 	}
+	port.ObserveProcess(ctx, cmd.Process.Pid)
 
 	// Read up to limit bytes via io.LimitReader. After limit bytes, switch to
 	// draining via io.Discard so the child can write without blocking on a full pipe.
@@ -272,16 +274,17 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 	waitErr := cmd.Wait()
 
 	// Prioritise context cancellation: if ctx is done the kill error is expected.
+	// Error returns below keep whatever usage the CLI had reported before it stopped.
 	if ctx.Err() != nil {
-		return port.ProviderResult{}, fmt.Errorf("opencode: deadline exceeded: %w", ctx.Err())
+		return port.ProviderResult{Usage: parseUsage(buf.Bytes())}, fmt.Errorf("opencode: deadline exceeded: %w", ctx.Err())
 	}
 	if waitErr != nil {
 		// Non-zero exit → failure outcome. Include captured stderr and stdout
 		// so callers receive actionable diagnostics. Some CLI errors land on stdout.
-		return port.ProviderResult{}, fmt.Errorf("opencode: %w\nstderr: %s\nstdout: %s", waitErr, stderrBuf.String(), buf.String())
+		return port.ProviderResult{Usage: parseUsage(buf.Bytes())}, fmt.Errorf("opencode: %w\nstderr: %s\nstdout: %s", waitErr, stderrBuf.String(), buf.String())
 	}
 	if readErr != nil {
-		return port.ProviderResult{}, fmt.Errorf("opencode: read output: %w", readErr)
+		return port.ProviderResult{Usage: parseUsage(buf.Bytes())}, fmt.Errorf("opencode: read output: %w", readErr)
 	}
 
 	var output string
@@ -305,7 +308,7 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 		}
 	}
 
-	result := port.ProviderResult{Output: output}
+	result := port.ProviderResult{Output: output, Usage: parseUsage(buf.Bytes())}
 	if handle != nil {
 		// Sink is authoritative: ActionIntents come only from the MCP server's sink,
 		// never from parsing the stream above.
@@ -347,6 +350,35 @@ func parseOutput(raw []byte, n, limit int64) string {
 type streamEvent struct {
 	Type string      `json:"type"`
 	Part *streamPart `json:"part,omitempty"`
+}
+
+// parseUsage sums the tokens and cost of every step_finish event (the only events that
+// carry them). Absent -> zero Usage.
+func parseUsage(raw []byte) port.Usage {
+	var u port.Usage
+	for _, line := range bytes.Split(raw, []byte("\n")) {
+		var ev struct {
+			Type string `json:"type"`
+			Part *struct {
+				Cost   float64 `json:"cost"`
+				Tokens *struct {
+					Input  int64 `json:"input"`
+					Output int64 `json:"output"`
+					Cache  struct {
+						Read int64 `json:"read"`
+					} `json:"cache"`
+				} `json:"tokens"`
+			} `json:"part"`
+		}
+		if json.Unmarshal(bytes.TrimSpace(line), &ev) != nil || ev.Part == nil || ev.Part.Tokens == nil {
+			continue
+		}
+		u.InputTokens += ev.Part.Tokens.Input
+		u.OutputTokens += ev.Part.Tokens.Output
+		u.CacheReadTokens += ev.Part.Tokens.Cache.Read
+		u.CostUSD += ev.Part.Cost
+	}
+	return u
 }
 
 // streamPart is the nested per-event payload. Only the fields this adapter reads are

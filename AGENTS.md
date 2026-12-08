@@ -11,6 +11,22 @@ A framework for running startups entirely by AI agents. You declare your company
   `openspec/` is a frozen, read-only historical record of the pre-2026-10-02 SDD era,
   consulted as design reference only.
 
+# Swarms
+
+`company swarm` runs a goal as a tree of tasks staffed from a role library (see README
+"Swarms"). The pieces: `core/swarm` (kernel: event log, board, scheduler, budgets, gates,
+review panels; state changes only by applying logged events), `transport/mcp/swarm_tools.go`
+(the seven synchronous tools, bound to the token's task), `adapters/gitworkspace` (worktree per
+task, owned-paths-only commits), `transport/swarmapi` (control API), `config/swarm.go`
+(swarm.yaml), `cmd/company/swarm_*.go` (wiring and CLI). `examples/swarm` is the starter
+library. Design record and validation evidence: `odd/tasks/swarm-migration.md`.
+
+Rules that came from real runs, keep them:
+- Ownership is enforced by the kernel and the workspace, never only asked for in a prompt.
+- A budget pauses and asks; it never fails a swarm.
+- A delegating role is never staffed at the last level, and delegators get read-only tools.
+- A resumed delegator is shown every task it ever created.
+
 # How to build
 go build ./cmd/company
 
@@ -27,7 +43,21 @@ It's very important to run all the tests before pushing a PR. There is a CI that
 The provider adapters drive external agent CLIs as subprocesses and parse their structured output.
 
 - **pi** (default provider — an agent that omits `provider` gets `pi`): verified against
-  `pi 1.2.0`. The adapter runs `pi -p --mode json --no-session -ne --no-skills
+  `pi 1.2.0`; the same flags were run end to end on `pi 1.6.0` by the swarm validation runs.
+  Usage comes from each assistant `message_end` (`usage.input`, `output`, `cacheRead`,
+  `cost.total`). `Options.BuiltinTools` narrows the `read,bash,edit,write` head of `--tools`.
+  Provider names (pi 1.6.0). Codex: since pi 0.99.0 a ChatGPT subscription signs in on the
+  `openai` provider (`/login openai`, e.g. `openai/gpt-6.2-sol`); `openai-codex` is the older
+  provider, labeled "OpenAI Codex (legacy)" and superseded by it. A machine logged in only the
+  new way has no `openai-codex` credentials, so `openai-codex/<model>` fails the startup probe.
+  Claude has two routes that are NOT equivalent: `anthropic/<model>` is pi's own Anthropic
+  provider with pi's own login, and `claude-bridge/<model>` runs through Claude Code via the
+  `pi-claude-bridge` extension (list it in `extensions:`), using Claude Code's login. The
+  bridge's README says the `anthropic/` models "don't go through Claude Code or your
+  subscription"; how each is billed is the account owner's to check. Both were run in a swarm.
+  A bridge turn reports tokens but a cost of 0, so `limits.max_usd` does not count it.
+  The `openai-codex` strings left in `adapters/pi` tests are opaque fixtures from pi 1.2.0 output.
+  The adapter runs `pi -p --mode json --no-session -ne --no-skills
   --no-prompt-templates --no-context-files --no-approve --offline`, writes the task input to
   **stdin** (no argv ceiling, like claude), and passes `system_prompt` as
   `--append-system-prompt <path>` (pi appends the file's contents to its own system prompt).
@@ -132,6 +162,12 @@ custom themes, keybindings, and more" as one bundle — MCP servers are still ex
 included on 2.1.280, so the decision still holds for its original reason: combining
 `--safe-mode` with `--mcp-config`/`--strict-mcp-config` made the MCP endpoint permanently
 unreachable and every MCP-wired `RunTask` invocation fail.
+
+Built-in tools need an explicit grant too: in `-p` mode the CLI refuses Write, Edit and Bash
+without one (verified on 2.1.330 by a swarm run whose writers reported "permission denied").
+`Options.BuiltinTools` adds them to the same `--allowedTools` list as the MCP tools. A company
+agent passes none today, so on claude-code it can only call the framework's MCP tools; swarm
+roles get read-only, read+run or full sets depending on what the role does.
 
 No flag combination in the installed CLI replicates `--safe-mode`'s full isolation while
 leaving MCP enabled:

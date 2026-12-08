@@ -50,7 +50,10 @@ func New(tenant string, policies map[string]config.Policy, registry *Registry, o
 	// the tool" apart from "the model called it with the wrong arguments".
 	mcpSrv.AddReceivingMiddleware(requestLoggingMiddleware(cfg.logger, tenant))
 
-	registerTools(mcpSrv, tenant, policies, registry)
+	registerTools(mcpSrv, tenant, policies, registry, cfg.swarm == nil)
+	if cfg.swarm != nil {
+		registerSwarmTools(mcpSrv, tenant, registry, cfg.swarm)
+	}
 
 	handler := gomcp.NewStreamableHTTPHandler(
 		func(_ *http.Request) *gomcp.Server { return mcpSrv },

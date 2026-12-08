@@ -36,6 +36,72 @@ type ProviderResult struct {
 	Output string
 	// ActionIntents lists any actions the provider requests; classified by the policy engine.
 	ActionIntents []ActionIntent
+	// Usage is what the provider CLI reported for this invocation. Zero when it reported
+	// nothing; it is never estimated.
+	Usage Usage
+}
+
+// Usage is the token and cost accounting of one RunTask call, as reported by the CLI.
+type Usage struct {
+	InputTokens     int64   `json:"input_tokens"`
+	OutputTokens    int64   `json:"output_tokens"`
+	CacheReadTokens int64   `json:"cache_read_tokens"`
+	CostUSD         float64 `json:"cost_usd"`
+}
+
+// Add returns the field-wise sum of u and v.
+func (u Usage) Add(v Usage) Usage {
+	return Usage{InputTokens: u.InputTokens + v.InputTokens, OutputTokens: u.OutputTokens + v.OutputTokens,
+		CacheReadTokens: u.CacheReadTokens + v.CacheReadTokens, CostUSD: u.CostUSD + v.CostUSD}
+}
+
+type usageObserverKey struct{}
+
+// WithUsageObserver returns a context that asks RunTask to report usage as the CLI
+// reports it, one call per increment, instead of only in the final ProviderResult. A
+// caller that logs each increment keeps an exact account even when the turn is killed or
+// the process dies mid-turn. The increments sum to ProviderResult.Usage. Adapters whose
+// CLI reports usage only at the end never call it.
+func WithUsageObserver(ctx context.Context, fn func(Usage)) context.Context {
+	return context.WithValue(ctx, usageObserverKey{}, fn)
+}
+
+// ObserveUsage reports one usage increment to the observer set by WithUsageObserver, if any.
+func ObserveUsage(ctx context.Context, u Usage) {
+	if fn, ok := ctx.Value(usageObserverKey{}).(func(Usage)); ok && fn != nil {
+		fn(u)
+	}
+}
+
+type processObserverKey struct{}
+
+// WithProcessObserver returns a context that asks RunTask to report the pid of the CLI
+// process it starts. A caller that records it can find and stop that process after its
+// own crash, when nothing else still holds a handle on it.
+func WithProcessObserver(ctx context.Context, fn func(pid int)) context.Context {
+	return context.WithValue(ctx, processObserverKey{}, fn)
+}
+
+// ObserveProcess reports a started CLI process to the observer set by WithProcessObserver.
+func ObserveProcess(ctx context.Context, pid int) {
+	if fn, ok := ctx.Value(processObserverKey{}).(func(int)); ok && fn != nil {
+		fn(pid)
+	}
+}
+
+type workDirKey struct{}
+
+// WithWorkDir returns a context that asks RunTask to start the provider CLI in dir.
+// It is per call, not per adapter: one adapter serves many tasks, each with its own
+// workspace. Without it the CLI inherits the framework process's working directory.
+func WithWorkDir(ctx context.Context, dir string) context.Context {
+	return context.WithValue(ctx, workDirKey{}, dir)
+}
+
+// WorkDir returns the directory set by WithWorkDir, or "".
+func WorkDir(ctx context.Context) string {
+	dir, _ := ctx.Value(workDirKey{}).(string)
+	return dir
 }
 
 // TaskResult holds the outcome of a completed task.

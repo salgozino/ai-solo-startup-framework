@@ -1,0 +1,174 @@
+# Example: a swarm
+
+You give one goal. A coordinator staffs it from the roles in [agents/](agents), the swarm works
+under the limits in [swarm.yaml](swarm.yaml), and the result is a git repository.
+
+## Before you start
+
+- Go, `git`, and the `pi` CLI logged in to a provider that serves the models in
+  `swarm.yaml` (`pi --list-models haiku` should list them).
+- The `engram` CLI, for the swarm's shared memory. If you do not have it, set
+  `memory: {engram: false}` in `swarm.yaml`.
+- Optional: a Telegram bot, to be notified. See [Notifications](#notifications).
+
+## Your first run
+
+```bash
+go build -o company ./cmd/company          # from the repository root
+./company swarm run examples/swarm/swarm.yaml \
+  --goal "Build a Python CLI in tempconv/ that converts temperatures between C, F and K, with unit tests and a README."
+```
+
+The terminal shows the swarm working. It stops when the coordinator has a plan:
+
+```
+t1 planned for engineer: Implement the converter and its tests — owns tempconv/tempconv.py, tempconv/test_tempconv.py
+t2 planned for writer: Write the README (after t1) — owns tempconv/README.md
+PLAN of 2 tasks awaits you: `company swarm approve` or `company swarm reject "<reason>"`
+```
+
+Answer from a second terminal, in the same directory:
+
+```bash
+./company swarm approve
+# or, to send the coordinator back to plan again:
+./company swarm reject "Add a QA task that runs the CLI, and put a review panel on the code."
+```
+
+When it finishes, the last lines give the status, the cost and where the result is:
+
+```
+swarm swarm-20261207-101500: done — 5 tasks, $0.29
+result: /…/.swarm/runs/20261207-101500/workspace/repo
+```
+
+`--yes` skips the plan approval. `--goal-file FILE` reads a long goal from a file.
+
+## While it runs
+
+### From the browser
+
+```bash
+./company dashboard --open        # http://127.0.0.1:7777, every run under ./.swarm/runs
+```
+
+It prints a URL with a token; open that one (the token becomes a cookie and leaves the address
+bar). The dashboard shows every run, live or finished:
+
+- **Runs**: state, goal, cost, active time, and how many decisions wait for you.
+- **Inbox**: every plan, risky action and budget pause waiting for you, across runs, with the
+  buttons to answer them.
+- **A run**: the budget bars, the task tree, the selected task's brief, summary, owned paths and
+  the transcript of each turn (what the agent said and which tools it ran), and the timeline.
+  Pause, resume, extend the budget, wrap up, kill a task, note a task, message the coordinator
+  or broadcast from there.
+
+It reads each run's `events.jsonl`, so a finished or crashed run still shows; actions need the
+run to be live (an interrupted run shows the `resume` command to copy). Pick English or Spanish
+in the header; the browser's language is the default. `--runs DIR` (repeatable) adds other
+run directories; a `swarm run` started while the dashboard is up prints a link to its page.
+
+### From the terminal
+
+Every command below reaches the last swarm started from the current directory; add `--run DIR`
+to reach another one.
+
+| You want to | Run |
+|-------------|-----|
+| See the task tree, what is waiting and the cost | `company swarm status` |
+| Follow the log | `company swarm events -f` |
+| Answer a risky action a task is parked on | `company swarm verdict <task> approve` (or `reject`) |
+| Continue after a budget pause | `company swarm budget --usd 5` or `--wall 30m` |
+| Finish with what exists instead of paying more | `company swarm wrapup` |
+| Stop new turns for a while | `company swarm pause` / `unpause` |
+| Stop a task and everything under it | `company swarm kill <task>` |
+| Tell a task something | `company swarm note <task> "use sqlite"` |
+| Tell every task something | `company swarm broadcast "freeze at 5pm"` |
+
+A note is read when its task next runs a turn. A task that is already running sees it only if it
+runs again.
+
+## If it stops
+
+Ctrl-C, a crash or a reboot lose nothing: the swarm is rebuilt from its log.
+
+```bash
+./company swarm resume            # the last run, or: --run .swarm/runs/<name>
+```
+
+Finished tasks are not redone. A turn that was running when the process died runs again.
+
+## What a run leaves on disk
+
+```
+.swarm/runs/<name>/
+  events.jsonl      every event, in order: the source of truth
+  workspace/repo/   the result: one merge per finished task
+  workspace/wt/     one git worktree per task, kept for inspection
+  turns/            one transcript per turn (<task>-<turn>.jsonl), secrets masked
+  framework.log     MCP requests, for debugging a tool call
+  engram/           the swarm's shared memory
+  run.json          config path and goal, read by `resume`
+```
+
+## Configure it
+
+[swarm.yaml](swarm.yaml) is commented line by line. The settings you will touch first:
+
+- **`tiers`**: which provider and model run the roles of each tier. A role names its tier.
+- **`limits.max_usd`** and **`limits.wall`**: reaching either pauses the swarm and asks you.
+- **`limits.concurrency`**: agent turns running at once.
+- **`plan_approval`**: `false` to never wait for you on the plan.
+- **`workspace`**: `git` (default) or `shared`, one directory for everyone and no isolation.
+
+## Add a role
+
+Create `agents/<name>.md`. The coordinator can staff it on the next run; it chooses roles by
+their `description`.
+
+```markdown
+---
+name: data-analyst
+description: "Analyzes a CSV dataset with Python and reports findings with the numbers behind them."
+tier: cheap
+---
+You are a data analyst. …the system prompt of the role…
+```
+
+| Frontmatter | Meaning |
+|-------------|---------|
+| `name`, `description`, `tier` | Required. Quote a description that contains `: `. |
+| `can_delegate: true` | A lead: it creates tasks instead of doing the work, and only gets read access. |
+| `reviewer: true` | A review-panel role: named in `review_by`, never given a task of its own. |
+| `allowed_actions: [telegram_send]` | Actions from `risk_policy` this role may ask for. |
+| `mcp_servers` | The role's own stdio MCP servers (pi only): `name: {command, args}`. |
+| `max_turns` | Overrides `limits.max_turns_per_task` for this role. |
+
+## Notifications
+
+To have the framework message you on Telegram, add the gateway and choose the moments:
+
+```yaml
+gateways:
+  telegram:
+    token_env: TELEGRAM_BOT_TOKEN
+    recipient_env: TELEGRAM_OWNER_ID
+notify:
+  on: [plan, approval, budget, done, failed]     # also: task_failed
+```
+
+Put the two variables in the environment or in a `.env` file, in the directory you run from or
+next to `swarm.yaml`. Keep that file private (`chmod 600 .env`). Each message carries the command
+to run when a decision is waiting.
+
+## When something goes wrong
+
+| You see | It means |
+|---------|----------|
+| `role "x" uses tier "y", which swarm.yaml does not declare` | Add the tier to `tiers`, or fix the role. |
+| `role "x" lists allowed action "y", which risk_policy does not declare` | Declare the action in `risk_policy`: undeclared actions are denied. |
+| `tier "x" model probe failed` | pi cannot reach that model: check `pi --list-models`. |
+| `plan refused: two tasks would own …` | The coordinator proposed overlapping work; it is told why and plans again on its own. |
+| `changed paths it does not own; discarded: …` | A task wrote outside its paths. Those files are gone and its parent was told. |
+| `PAUSED (budget)` | A limit was reached. `budget` to continue, `wrapup` to close. |
+| `the swarm is not reachable (is it running?)` | Nothing is running in that run directory: `company swarm resume`. |

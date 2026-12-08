@@ -8,6 +8,103 @@ Supports **pi** (the default), **Claude Code**, and **OpenCode** as provider bac
 
 Built on the [A2A protocol](https://a2a-protocol.org/latest/) (Linux Foundation).
 
+## Swarms
+
+Besides a company of fixed agents, the framework runs **swarms**: you give one goal, a
+coordinator staffs it from a library of role agents, and the swarm works under hard budgets
+and the same fail-closed risk policy. **Step-by-step guide:
+[examples/swarm/README.md](examples/swarm/README.md).**
+
+```bash
+go build ./cmd/company
+./company swarm run examples/swarm/swarm.yaml --goal "Build a CLI that ..."
+# in another terminal, from the same directory:
+./company swarm status          # task tree, gate, budget
+./company swarm approve         # or: reject "<reason>"
+./company dashboard --open      # or watch and steer every run from the browser
+```
+
+**How it works**
+
+- **Tasks, not agents.** The coordinator creates tasks; each has a role, a brief, the paths it
+  owns, dependencies and an optional review panel. An agent instance (`engineer-3`) is spawned
+  per task and each of its turns is one ephemeral provider CLI run. A lead is a task whose role
+  can delegate: it creates its own tasks and is resumed with their results.
+- **The library is the team.** Every `agents/<role>.md` is a role: frontmatter (`name`,
+  `description`, `tier`, `can_delegate`, `reviewer`, `allowed_actions`, `mcp_servers`,
+  `max_turns`) plus the system prompt as the body. `swarm.yaml` keeps only what is global:
+  tiers (tier → provider and model), limits, workspace, memory, gateways, risk policy.
+- **One event log.** `<run>/events.jsonl` is the source of truth; `status`, `events` and the
+  dashboard are projections of it, and `company swarm resume` replays it after a crash
+  or Ctrl-C without redoing finished work.
+- **Git worktree per task.** A task works on its own branch, created from its parent's; only
+  the paths it owns are committed (the rest is reverted and reported to its parent) and
+  finished work is merged into the parent. The result is `<run>/workspace/repo`.
+- **Review panels.** `review_by` on a task makes reviewer roles judge the deliverable before it
+  counts as done: all approve → done; otherwise one rework with the objections, then failed.
+
+**What stops and asks you**
+
+| Gate | When | You answer with |
+|------|------|-----------------|
+| Plan | After the coordinator's first plan (`plan_approval: true`) | `swarm approve` / `swarm reject "<reason>"` |
+| Risky action | A role asks for an action whose `risk` is `risky` | `swarm verdict <task> approve\|reject` |
+| Budget | `max_usd` or `wall` is reached | `swarm budget --usd N` to continue, `swarm wrapup` to close with what exists |
+
+A budget never fails a swarm: it pauses it. Both limits stop *new* work first: `reserve`
+keeps part of `max_usd` for the turns that close delegated work, and the wall clock does not
+hold those turns at all, so `wrapup` can always close what exists. `wall` counts only the time
+with at least one turn running: waiting for you, or a stopped process, costs nothing.
+
+**Notifications.** `notify.on` in `swarm.yaml` makes the framework itself message you through
+the gateway, with the command to run when a decision is waiting:
+
+| Value | Sent when |
+|-------|-----------|
+| `plan` | the coordinator's plan awaits your approval |
+| `approval` | a risky action awaits your verdict |
+| `budget` | the swarm paused on its cost or wall-clock limit |
+| `done` / `failed` | the swarm ended |
+| `task_failed` | one task failed (the swarm goes on) |
+
+No agent decides these, the text is built by code, and the risk policy does not apply. Each one
+is logged as `notify.sent` or `notify.failed`. An agent can still ask for `telegram_send` on its
+own; that request goes through the risk policy as before.
+
+**Steering**: `pause` / `unpause`, `kill <task>` (cancels everything below it),
+`note <task> "<text>"` and `broadcast "<text>"` (read at the task's next turn). Run
+`company swarm help` for all commands.
+
+**Known limits**
+
+- A delegating task waits for *all* its tasks before it is resumed; one slow task holds its parent.
+- A message to a task that is running is read only if that task runs another turn.
+- Cost is what the provider CLI reports, so it is the CLI's estimate from token counts, not an
+  invoice. With pi it is logged per model call as it happens (`turn.usage`) and survives a
+  killed task or a crashed process; it was checked to the cent against pi's raw output.
+  claude-code reports cost only in its final line: a canceled turn is interrupted first so
+  that line still arrives, but if the `company` process itself is killed during a claude turn,
+  that turn's cost is lost. On every provider, a model call in flight at the moment of a kill
+  is never reported.
+- After a crash, `swarm resume` first stops the agent processes the dead run left behind
+  (recorded in `<run>/pids`). The check that a recorded pid is still ours needs `/proc`, so
+  outside Linux orphans are left alone.
+- `memory.engram` and per-role `mcp_servers` work with the pi provider only.
+- The dashboard (`company dashboard`) listens on loopback only unless `--allow-remote`, and
+  signs the browser in with a token printed at start (kept in an HttpOnly cookie). Turn
+  transcripts are masked for secrets before they are written, but masking is a safety net:
+  a credential in an unusual shape can still show.
+- The control API listens on loopback with a per-run token. The token is kept outside the run
+  directory, where the agents work: `$XDG_RUNTIME_DIR/asf/runs/<hash of the run path>.json`
+  (0600, directory 0700; `<tmp>/asf-<uid>/runs` without `$XDG_RUNTIME_DIR`). The agents still
+  run as your Linux user with a shell, so they could find that file if they went looking: this
+  keeps the token off their path, it is not a sandbox.
+- opencode as a swarm provider is out of scope for now: it is wired, but was never run.
+- Gateway credentials are read from the environment or from a `.env` in the working directory
+  or next to `swarm.yaml` (the environment wins; only variable names are printed). Once the
+  gateway holds them they are removed from the environment the agents inherit. Other variables
+  in `.env` are inherited by the agents like the rest of the environment.
+
 ## What works today
 
 | Capability | What you actually get |
@@ -63,7 +160,7 @@ agents:
   - name: ceo
     role: ceo
     # provider omitted → pi (the default)
-    model: openai-codex/gpt-6-luna
+    model: openai/gpt-6-luna
     system_prompt: agents/ceo.md   # optional: per-agent persona file
 
   - name: engineer
@@ -111,7 +208,7 @@ agents:
 
 The `model` field is optional. When set, the adapter passes `--model <model>` to the CLI.
 
-- **pi**: `provider/id` or a bare `id`, optionally with a `:<thinking>` suffix (e.g. `openai-codex/gpt-6-luna`, `sonnet:high`). The model is checked at startup against `pi --list-models` (with the agent's `extensions` loaded), so a typo fails materialize instead of every task.
+- **pi**: `provider/id` or a bare `id`, optionally with a `:<thinking>` suffix (e.g. `openai/gpt-6-luna`, `sonnet:high`). The model is checked at startup against `pi --list-models` (with the agent's `extensions` loaded), so a typo fails materialize instead of every task.
 - **Claude Code**: accepts aliases (`sonnet`, `opus`) or full names (`anthropic/claude-sonnet-4-20250514`)
 - **OpenCode**: requires `provider/model` format (e.g. `openai/gpt-4o`, `opencode/mimo-v2.5-free`)
 

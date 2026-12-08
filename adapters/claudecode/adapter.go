@@ -107,6 +107,10 @@ type Options struct {
 	AgentName string
 	// PolicyActionKinds is returned by Capabilities().ActionKinds.
 	PolicyActionKinds []string
+	// BuiltinTools are the claude built-in tools granted to the agent (e.g. "Read",
+	// "Write", "Edit", "Bash"). Empty grants none: the agent can then only call the
+	// framework's MCP tools.
+	BuiltinTools []string
 	// ContextBudget is returned by Capabilities().ContextBudget.
 	ContextBudget int
 	TokenLifetime time.Duration // overrides defaultMintTimeout when non-zero (test-only knob)
@@ -131,6 +135,7 @@ type Adapter struct {
 	tenant            string
 	agentName         string
 	policyActionKinds []string
+	builtinTools      []string
 	contextBudget     int
 	tokenLifetime     time.Duration
 	mcpHealthCheck    func() error
@@ -162,6 +167,7 @@ func New(claudeBin string, opts Options, model string, systemPromptPath string) 
 		tenant:            opts.Tenant,
 		agentName:         opts.AgentName,
 		policyActionKinds: opts.PolicyActionKinds,
+		builtinTools:      opts.BuiltinTools,
 		contextBudget:     opts.ContextBudget,
 		tokenLifetime:     lifetime,
 		mcpHealthCheck:    opts.MCPHealthCheck,
@@ -239,6 +245,7 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 
 	var handle Drainer
 	var mcpConfigPath string
+	allowed := append([]string(nil), a.builtinTools...)
 	if a.mcpRegistry != nil {
 		// Consult the MCP server's health before ever spawning the subprocess. Checking
 		// after the fact (post-Drain) would still return a nil error with empty
@@ -293,12 +300,17 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 		// that specific hazard is gone — but the placement is kept, because any future
 		// trailing positional argument would reintroduce it, and because a variadic flag
 		// that runs to the end of argv is a fragile shape regardless.
-		if len(a.policyActionKinds) > 0 {
-			args = append(args, "--allowedTools")
-			for _, kind := range a.policyActionKinds {
-				args = append(args, mcpToolName(kind))
-			}
+		for _, kind := range a.policyActionKinds {
+			allowed = append(allowed, mcpToolName(kind))
 		}
+	}
+	// Built-in tools need the same explicit grant in -p mode: without it the CLI refuses
+	// Write, Edit and Bash ("permission denied") and the agent can only talk. Verified on
+	// 2.1.330 by a swarm run whose writers reported exactly that. The grant is a flat
+	// list, appended here so the unconditional flag below still terminates it.
+	if len(allowed) > 0 {
+		args = append(args, "--allowedTools")
+		args = append(args, allowed...)
 	}
 	// --output-format stream-json --verbose is always requested: claude's structured stream
 	// is parsed solely to extract text (never tool_use events — the spec forbids that; see
@@ -313,6 +325,9 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 	// dedicated goroutine that cmd.Wait() joins, so a prompt larger than the 64 KiB pipe
 	// buffer cannot deadlock against this function's own stdout read below.
 	cmd.Stdin = strings.NewReader(input)
+	cmd.Dir = port.WorkDir(ctx)
+	stopKill := configureProcessTree(cmd)
+	defer stopKill()
 
 	if mcpConfigPath != "" {
 		// FAKECLAUDE_MCP_CONFIG is consumed only by the test double; the real claude CLI
@@ -335,6 +350,7 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 	if err := cmd.Start(); err != nil {
 		return port.ProviderResult{}, fmt.Errorf("claudecode: start: %w", err)
 	}
+	port.ObserveProcess(ctx, cmd.Process.Pid)
 
 	// Task 5.3: read up to limit bytes via io.LimitReader. After limit bytes, switch to
 	// draining via io.Discard so the child can write without blocking on a full pipe.
@@ -348,19 +364,26 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 
 	// Wait for exit. exec.CommandContext sends SIGKILL when ctx is done (threat-matrix case b).
 	waitErr := cmd.Wait()
+	stopKill() // the group is gone: the delayed kill must not fire on a recycled id
+	// The turn's steps, for the transcript (display only). claude's stream is read after the
+	// process ends, so they arrive together; a killed or failed turn still reports its own.
+	for _, e := range parseTranscript(buf.Bytes()) {
+		port.ObserveTranscript(ctx, e)
+	}
 
 	// Prioritise context cancellation: if ctx is done the kill error is expected.
+	// Error returns below keep whatever usage the CLI had reported before it stopped.
 	if ctx.Err() != nil {
-		return port.ProviderResult{}, fmt.Errorf("claudecode: deadline exceeded: %w", ctx.Err())
+		return port.ProviderResult{Usage: parseUsage(buf.Bytes())}, fmt.Errorf("claudecode: deadline exceeded: %w", ctx.Err())
 	}
 	if waitErr != nil {
 		// Non-zero exit → failure outcome (threat-matrix case d). Include captured
 		// stderr and stdout so callers receive actionable diagnostics rather than
 		// opaque exit codes. Some CLI errors land on stdout, not stderr.
-		return port.ProviderResult{}, fmt.Errorf("claudecode: %w\nstderr: %s\nstdout: %s", waitErr, stderrBuf.String(), buf.String())
+		return port.ProviderResult{Usage: parseUsage(buf.Bytes())}, fmt.Errorf("claudecode: %w\nstderr: %s\nstdout: %s", waitErr, stderrBuf.String(), buf.String())
 	}
 	if readErr != nil {
-		return port.ProviderResult{}, fmt.Errorf("claudecode: read output: %w", readErr)
+		return port.ProviderResult{Usage: parseUsage(buf.Bytes())}, fmt.Errorf("claudecode: read output: %w", readErr)
 	}
 
 	var output string
@@ -380,7 +403,7 @@ func (a *Adapter) RunTask(ctx context.Context, taskID string, input string) (por
 		}
 	}
 
-	result := port.ProviderResult{Output: output}
+	result := port.ProviderResult{Output: output, Usage: parseUsage(buf.Bytes())}
 	if handle != nil {
 		// Sink is authoritative: ActionIntents come only from the MCP server's sink,
 		// never from parsing tool_use events out of the stream above.
@@ -454,6 +477,29 @@ func parseStreamText(raw []byte) string {
 		}
 	}
 	return sb.String()
+}
+
+// parseUsage reads the final {"type":"result"} line of a stream-json stream, which carries
+// the invocation's total_cost_usd and usage. Absent or unparsable -> zero Usage.
+func parseUsage(raw []byte) port.Usage {
+	var u port.Usage
+	for _, line := range bytes.Split(raw, []byte("\n")) {
+		var ev struct {
+			Type         string  `json:"type"`
+			TotalCostUSD float64 `json:"total_cost_usd"`
+			Usage        struct {
+				Input     int64 `json:"input_tokens"`
+				Output    int64 `json:"output_tokens"`
+				CacheRead int64 `json:"cache_read_input_tokens"`
+			} `json:"usage"`
+		}
+		if json.Unmarshal(bytes.TrimSpace(line), &ev) != nil || ev.Type != "result" {
+			continue
+		}
+		u = port.Usage{InputTokens: ev.Usage.Input, OutputTokens: ev.Usage.Output,
+			CacheReadTokens: ev.Usage.CacheRead, CostUSD: ev.TotalCostUSD}
+	}
+	return u
 }
 
 // writeEphemeralMCPConfig writes a 0600 temp file describing the running MCP server and
