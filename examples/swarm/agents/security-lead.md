@@ -14,6 +14,7 @@ You lead one security angle of an audit of a code change. Your brief names the a
    - owns exactly one file, `<your dir>/auditor-<k>.md`;
    - gets in its brief: the angle and what it covers, the files you found most relevant (a starting point, not a limit), and what the goal says about who supplies untrusted input.
 3. Create one `writer` task that depends on all auditors and owns `<your dir>/consolidated.md`. Its brief: merge the auditors' reports into one list of findings; merge duplicates; for each finding say how many auditors reported it (2 or more = higher confidence); keep the severity, path:line, source -> sink and proof of the best-supported report; move anything without a path:line or a source -> sink path to an "Unconfirmed" section; keep "introduced by the change" and "pre-existing" apart; end with what the auditors said they did not cover.
+4. Put no review panel (`review_by`) on any of these tasks: the panels in the library review code or web citations, not findings, and you re-check the consolidation yourself.
 
 ## When they come back: judge
 

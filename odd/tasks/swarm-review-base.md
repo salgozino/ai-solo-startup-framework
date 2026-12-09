@@ -22,14 +22,25 @@ roles that audit instead of build. Branch: `feat/swarm-review-base`.
 
 ## Tasks
 
-- T1 [S1, S2] gitworkspace: `ResolveBase`, `Changed` — inline
-- T2 [S3, S4] core/swarm: base in the seed prompt rules, changed files for planning turns — inline
-- T3 [S1] CLI `--base`, wiring, docs — inline
-- T4 [S5, S6] roles, tiers, audit.yaml, audit-goal.md — inline
-- T5 Real run: audit of a feature branch of a private repository against its integration branch, `max_usd: 30` — evidence
+- T1 [S1, S2] gitworkspace: `ResolveBase`, `Changed` — inline — commit 38c20c0 (done)
+- T2 [S3, S4] core/swarm: base in the seed prompt rules, changed files for planning turns — inline — commit 38c20c0 (done)
+- T3 [S1] CLI `--base`, wiring — inline — commit 38c20c0 (done)
+- T4 [S5, S6] roles, tiers, audit.yaml, audit-goal.md, docs — inline — commit 8c4475b (done)
+- T5 Real run: audit of a feature branch of a private repository against its integration branch, `max_usd: 30` — evidence L2 (done)
+- T6 Lead and goal forbid review panels (seen in L2) — inline (done)
 
 ## Log
 
 - L1 (user, 2026-12-09): "crea los 2 roles, sin bench por ahora ... deja escrito el audit-goal.md ... opus5-5
   para los sec auditors y fable 5.2 para el lead ... algo que nos permita pasarle el baseRef y el branchTarget
   ... dispara una review de ese branch, tope de consumo en 30Usd".
+- L2 (evidence, real run on a private repository, pi, $27.69, 21m44s): `--repo <repo> --ref
+  origin/<feature> --base origin/<integration>` (local branches were behind origin) printed the merge base.
+  The coordinator (Fable 5.2) planned 5 security-leads + a final writer; its first plan put reviewer-evidence and
+  reviewer-security on the report, rejected by hand. Each lead (Fable 5.2) staffed 3 independent security-auditors
+  (Opus 5.5) + a consolidating writer (Sonnet 5.5): 15 auditors, 5 FINDINGS.md. Two leads put reviewer-evidence on
+  their consolidation; after a broadcast ("claims cite path:line, check the code"), both reviewers checked three
+  claims with `git show` and approved. The budget paused at $27.55 (10% reserve) before the final writer; `wrapup`
+  canceled it, the coordinator closed with an honest summary (no REPORT.md). Delivered a `fix/...` branch into
+  the source repository, local only. Findings are not recorded here: the audited repository is private. Budget lesson:
+  5x3 Opus auditors on ~1.9k lines of production code fill $30; leave room for the final report.

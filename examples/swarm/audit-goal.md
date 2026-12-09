@@ -15,6 +15,7 @@ Security audit of a change about to be merged. The change under review is given 
   executive summary, findings by severity (introduced by the change vs pre-existing), the confidence
   of each (how many auditors agreed), what was not covered, and a merge recommendation:
   block / merge with fixes / OK.
+- No review panels: the library's reviewers judge code or web citations, not findings.
 - Drop an angle that the change clearly does not touch, and say so in the plan.
 
 ## Running code
