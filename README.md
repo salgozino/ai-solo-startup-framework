@@ -24,6 +24,9 @@ go build ./cmd/company
 ./company dashboard --open      # or watch and steer every run from the browser
 # change an existing project: start from a copy of it, get the result back as a local branch
 ./company swarm run examples/swarm/swarm.yaml --repo ~/code/my-app --goal "Add ..."
+# review a change instead (a PR): the agents are told the diff from its merge base
+./company swarm run examples/swarm/audit.yaml --repo ~/code/my-app --ref origin/feature/x --base origin/main \
+  --goal-file examples/swarm/audit-goal.md
 ```
 
 **How it works**
