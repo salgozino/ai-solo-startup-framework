@@ -320,8 +320,8 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 
 	var ws swarm.Workspace
 	var gws *gitworkspace.Workspace
-	var seedFiles []string
-	var seedCount int
+	var seedFiles, changed []string
+	var seedCount, changedCount int
 	resultDir := filepath.Join(runDir, "workspace")
 	if opts.seed != nil && cfg.Workspace != config.WorkspaceGit {
 		return nil, fmt.Errorf("swarm: --repo needs workspace: %s (this swarm.yaml uses %s)", config.WorkspaceGit, cfg.Workspace)
@@ -340,6 +340,11 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 		if opts.seed != nil {
 			if seedFiles, seedCount, gerr = g.Files(seedFileCap); gerr != nil {
 				return nil, gerr
+			}
+			if opts.seed.BaseCommit != "" {
+				if changed, changedCount, gerr = g.Changed(opts.seed.BaseCommit, opts.seed.Commit, seedFileCap); gerr != nil {
+					return nil, gerr
+				}
 			}
 		}
 		ws, gws, resultDir = g, g, g.Dir()
@@ -364,6 +369,7 @@ func buildSwarm(cfg *config.SwarmConfig, runDir, swarmID, goal string, planAppro
 		Log: evLog, Runner: &roleRunner{providers: providers, pidDir: filepath.Join(runDir, "pids"), runDir: runDir, redactor: redactor, sandbox: sbx}, Workspace: ws,
 		Policy: policy.NewEngine(), Policies: policies, Gateway: gw, OnEvent: opts.onEvent,
 		Seed: opts.seed, Branch: opts.branch, SeedFiles: seedFiles, SeedFileCount: seedCount,
+		SeedChanged: changed, SeedChangedCount: changedCount,
 	}
 	if cfg.Engram && opts.providerFor == nil {
 		kcfg.ExtraRules = []string{engramRule}

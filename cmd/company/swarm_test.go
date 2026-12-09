@@ -400,6 +400,35 @@ func TestSwarmExample_LoadsAndWires(t *testing.T) {
 	}
 }
 
+// The audit config shares the library and must wire too, with its audit roles on their tiers.
+func TestSwarmAuditExample_LoadsAndWires(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	cfg, err := config.LoadSwarm("../../examples/swarm/audit.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt, err := buildSwarm(cfg, t.TempDir(), "swarm-audit", "a goal", true, swarmOptions{providerFor: withPlay(teamPlay)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	if snap := rt.kernel.Snapshot(); snap.Limits.MaxUSD != 30 || snap.Limits.MaxDepth != 3 {
+		t.Errorf("limits = %+v", snap.Limits)
+	}
+	lib, err := swarm.LoadLibrary(cfg.Library)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for role, tier := range map[string]string{"security-lead": "audit-lead", "security-auditor": "auditor"} {
+		r, ok := lib[role]
+		if !ok || r.Tier != tier {
+			t.Errorf("role %s = %+v, want tier %s", role, r, tier)
+		}
+	}
+}
+
 // mapProvider is a one-role provider map whose provider reports a process like an adapter.
 func mapProvider(run func(report func(pid int))) map[string]port.Provider {
 	return map[string]port.Provider{"engineer": &scriptedAgent{play: func(_ *scriptedAgent, ctx context.Context, _, _ string) (port.ProviderResult, error) {

@@ -74,6 +74,29 @@ a copy of your repository:
   agents from even seeing your repository: they only see their own task's folder.
 - `--repo` needs `workspace: git` (the default).
 
+### Review a change (a pull request)
+
+To have the swarm judge a branch instead of building on it, give the base it will merge into:
+
+```bash
+./company swarm run examples/swarm/audit.yaml --repo ~/code/my-app \
+  --ref origin/feature/x --base origin/main --branch fix/audit-feature-x \
+  --goal-file examples/swarm/audit-goal.md
+```
+
+- `--ref` is the branch under review, `--base` the one it merges into. The base resolves to their
+  merge base, what `git diff main...feature/x` compares against; a base with no change to review stops
+  the run at start.
+- Every agent is told the change under review, as `git diff <merge base> <commit>` with full shas. Every
+  planning turn (the coordinator and any lead) also gets the list of changed files, because planners
+  can only read.
+- The workspace is still a clone with your code, and what the swarm writes (reports) is delivered as a
+  local branch on top of `--ref`, like any seeded run.
+- Use remote-tracking refs (`origin/...`) after a `git fetch` when your local branches may be behind.
+
+[audit.yaml](audit.yaml) and [audit-goal.md](audit-goal.md) are a ready security audit: one
+`security-lead` per angle, several independent `security-auditor`s each, and a consolidated report.
+
 ## While it runs
 
 ### From the browser

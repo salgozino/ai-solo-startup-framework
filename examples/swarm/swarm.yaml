@@ -26,6 +26,12 @@ tiers:
   strong:
     provider: pi
     model: anthropic/claude-haiku-4-5   # leads
+  audit-lead:                           # security-lead (see audit.yaml for an audit run)
+    provider: pi
+    model: anthropic/claude-fable-5-2
+  auditor:                              # security-auditor
+    provider: pi
+    model: anthropic/claude-opus-5-5
 
 # Hard budgets. Reaching max_usd or wall PAUSES the swarm and asks you; it never fails it.
 limits:

@@ -14,6 +14,10 @@ type Seed struct {
 	Commit string `json:"commit"` // what Ref resolved to
 	// Dirty reports that the source had uncommitted changes, which the swarm does not see.
 	Dirty bool `json:"dirty,omitempty"`
+	// Base, when set, makes the run a review of a change: what the human asked to compare
+	// against, and BaseCommit, the merge base of Base and Commit (an ancestor of Commit).
+	Base       string `json:"base,omitempty"`
+	BaseCommit string `json:"base_commit,omitempty"`
 }
 
 var branchRe = regexp.MustCompile(`^(feat|fix)/[a-z0-9][a-z0-9-]{1,48}$`)
@@ -43,7 +47,8 @@ func (k *Kernel) takeBranch(t *Task, branch string) string {
 	return fmt.Sprintf(" The result will be delivered on branch %s.", branch)
 }
 
-// seedRules are the prompt lines of a seeded swarm: for every work turn, and for the
+// seedRules are the prompt lines of a seeded swarm: for every work turn (and the change
+// under review when the seed has a base), for every planning turn the changed files, and for the
 // root's planning turn the tree and the branch to name.
 func (k *Kernel) seedRules(b *strings.Builder, t *Task, planning bool) {
 	s := k.st.Seed
@@ -55,10 +60,27 @@ func (k *Kernel) seedRules(b *strings.Builder, t *Task, planning bool) {
 		short = short[:12]
 	}
 	fmt.Fprintf(b, "- The workspace is a copy of the repository %s at %s (commit %s). Work only inside your workspace: never read or change the original repository or anything else outside it.\n", s.Repo, s.Ref, short)
+	if s.BaseCommit != "" {
+		fmt.Fprintf(b, "- The subject is a change: the changes on %s since it diverged from %s. See it with `git diff %s %s` and `git log %s..%s` (full shas: your workspace's HEAD moves as tasks commit). Judge that change, not the whole repository, unless your brief says otherwise.\n",
+			s.Ref, s.Base, s.BaseCommit, s.Commit, s.BaseCommit, s.Commit)
+	}
+	if planning && len(k.cfg.SeedChanged) > 0 {
+		defer func() {
+			fmt.Fprintf(b, "\n## Files changed since %s (%d", s.Base, k.cfg.SeedChangedCount)
+			if k.cfg.SeedChangedCount > len(k.cfg.SeedChanged) {
+				fmt.Fprintf(b, ", the first %d shown", len(k.cfg.SeedChanged))
+			}
+			b.WriteString(")\n" + strings.Join(k.cfg.SeedChanged, "\n") + "\n")
+		}()
+	}
 	if !planning || t.Parent != "" {
 		return
 	}
-	b.WriteString("- The workspace already holds that repository's code: read the relevant files before planning, and plan changes to the existing code, not a rewrite from scratch.\n")
+	if s.BaseCommit != "" {
+		b.WriteString("- The workspace already holds that repository's code: read the changed files before planning.\n")
+	} else {
+		b.WriteString("- The workspace already holds that repository's code: read the relevant files before planning, and plan changes to the existing code, not a rewrite from scratch.\n")
+	}
 	if k.st.BranchFixed != "" {
 		fmt.Fprintf(b, "- The result is delivered on branch %s, fixed by the human: do not set create_tasks' branch.\n", k.st.BranchFixed)
 	} else {

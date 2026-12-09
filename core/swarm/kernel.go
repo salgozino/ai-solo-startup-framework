@@ -67,6 +67,10 @@ type Config struct {
 	Branch        string
 	SeedFiles     []string
 	SeedFileCount int
+	// SeedChanged (at most a cap, out of SeedChangedCount) lists, for a seed with a base, the
+	// files changed between the merge base and the seeded commit, shown to planning turns.
+	SeedChanged      []string
+	SeedChangedCount int
 	// OnEvent observes every event after it is logged and applied. It is called with the
 	// kernel lock held: it must not call back into the kernel and must not block.
 	OnEvent func(Event)

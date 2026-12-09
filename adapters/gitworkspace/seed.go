@@ -46,6 +46,26 @@ func InspectSource(source, ref string) (swarm.Seed, error) {
 	return swarm.Seed{Repo: top, Ref: ref, Commit: strings.TrimSpace(commit), Dirty: strings.TrimSpace(status) != ""}, nil
 }
 
+// ResolveBase makes seed a review of a change: base is resolved in the source repository to
+// its merge base with the seeded commit, the commit `git diff base...ref` compares against.
+// It fails when base is not a commit, shares no history with the seeded commit, or leaves
+// nothing to review.
+func ResolveBase(seed swarm.Seed, base string) (swarm.Seed, error) {
+	if _, err := gitIn(seed.Repo, "rev-parse", "--verify", "--quiet", base+"^{commit}"); err != nil {
+		return seed, fmt.Errorf("--base %q is not a commit in %s", base, seed.Repo)
+	}
+	mb, err := gitIn(seed.Repo, "merge-base", base, seed.Commit)
+	if err != nil {
+		return seed, fmt.Errorf("--base %q has no common history with %s", base, seed.Ref)
+	}
+	mb = strings.TrimSpace(mb)
+	if mb == seed.Commit {
+		return seed, fmt.Errorf("--base %q: no changes to review, %s is already in it", base, seed.Ref)
+	}
+	seed.Base, seed.BaseCommit = base, mb
+	return seed, nil
+}
+
 // Seeded opens the workspace at root. On first use the repository is a local clone of
 // seed.Repo, on branch main at seed.Commit, with no remote (no agent can push into the
 // source) and the build-leftover ignores in .git/info/exclude rather than in a commit, so
@@ -102,6 +122,25 @@ func (w *Workspace) Files(limit int) ([]string, int, error) {
 	all := strings.Split(strings.TrimSpace(out), "\n")
 	if len(all) == 1 && all[0] == "" {
 		return nil, 0, nil
+	}
+	if len(all) > limit {
+		return all[:limit], len(all), nil
+	}
+	return all, len(all), nil
+}
+
+// Changed lists the files changed from base to commit as "<status> <path>" (git's
+// name-status letters), at most limit of them, and how many there are.
+func (w *Workspace) Changed(base, commit string, limit int) ([]string, int, error) {
+	out, err := w.git(w.repo(), "diff", "--name-status", "--no-renames", base, commit)
+	if err != nil {
+		return nil, 0, err
+	}
+	var all []string
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		if status, path, ok := strings.Cut(line, "\t"); ok {
+			all = append(all, status+" "+path)
+		}
 	}
 	if len(all) > limit {
 		return all[:limit], len(all), nil

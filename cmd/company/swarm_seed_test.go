@@ -165,6 +165,8 @@ func TestSwarmRunFlags_RepoValidation(t *testing.T) {
 	src := project(t)
 	cases := map[string][]string{
 		"--branch needs --repo": {"--branch", "feat/x1"},
+		"--base needs --repo":   {"--base", "main"},
+		"--base \"nope\"":       {"--repo", src, "--base", "nope"},
 		"use feat/<slug>":       {"--repo", src, "--branch", "feature/x"},
 		"not inside a git repo": {"--repo", t.TempDir()},
 		"is not a commit":       {"--repo", src, "--ref", "nope"},
@@ -181,5 +183,39 @@ func TestSwarmRunFlags_RepoValidation(t *testing.T) {
 	err := runSwarmCmd([]string{"run", shared, "--goal", "g", "--yes", "--repo", src, "--run", filepath.Join(t.TempDir(), "r")}, &syncBuf{}, &syncBuf{})
 	if err == nil || !strings.Contains(err.Error(), "--repo needs workspace: git") {
 		t.Errorf("shared workspace: %v", err)
+	}
+}
+
+func TestSeededRun_ABaseShowsThePlannerTheChangeUnderReview(t *testing.T) {
+	src := project(t)
+	gitOut(t, src, "checkout", "-q", "-b", "feature/bye")
+	os.WriteFile(filepath.Join(src, "bye.py"), []byte("def bye(): pass\n"), 0o644)
+	gitOut(t, src, "add", ".")
+	gitOut(t, src, "commit", "-q", "-m", "bye")
+	base := gitOut(t, src, "rev-parse", "work")
+	cfgPath := swarmFixture(t, "plan_approval: false\n")
+	seed, err := gitworkspace.InspectSource(src, "feature/bye")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seed, err = gitworkspace.ResolveBase(seed, "work"); err != nil {
+		t.Fatal(err)
+	}
+	var prompts []string
+	rf := runFile{Config: cfgPath, Swarm: "swarm-review", Goal: "review the change", Seed: &seed}
+	out := &syncBuf{}
+	dir := filepath.Join(t.TempDir(), "r")
+	if err := startSwarm(context.Background(), rf, dir, out, swarmOptions{providerFor: withPlay(seedPlay("", false, &prompts)), gatewayOverride: &fake.Gateway{}}); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, want := range []string{"## Files changed since work (1)\nA bye.py\n", "git diff " + base + " " + seed.Commit} {
+		if !strings.Contains(prompts[0], want) {
+			t.Errorf("planning prompt lacks %q:\n%s", want, prompts[0])
+		}
+	}
+	var saved runFile
+	readJSON(filepath.Join(dir, "run.json"), &saved)
+	if saved.Seed == nil || saved.Seed.Base != "work" || saved.Seed.BaseCommit != base {
+		t.Errorf("run.json seed = %+v, want the base kept for resume", saved.Seed)
 	}
 }

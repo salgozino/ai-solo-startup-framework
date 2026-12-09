@@ -116,3 +116,42 @@ func TestRecordDelivery_IsInTheLogAndTheSnapshot(t *testing.T) {
 type errString string
 
 func (e errString) Error() string { return string(e) }
+
+func TestSeed_ABaseMakesEveryTurnReviewTheDiffAndPlannersSeeTheChangedFiles(t *testing.T) {
+	review := *seed
+	review.Ref, review.Base, review.BaseCommit = "feature/x", "dev", "fedcba9876543210fedcba9876543210fedcba98"
+	k, r, _ := newTestKernel(t, planner(map[string][]NewTask{
+		"Goal": {nt("lead", "lead", "audit")},
+		"lead": {nt("audit-1", "engineer", "audit/a1.md")},
+	}), func(c *Config) {
+		c.Seed = &review
+		c.SeedFiles, c.SeedFileCount = []string{"app.py", "x.py", "README.md"}, 3
+		c.SeedChanged, c.SeedChangedCount = []string{"M app.py", "A x.py"}, 2
+	})
+	snap := run(t, k)
+	diff := "git diff fedcba9876543210fedcba9876543210fedcba98 0123456789abcdef0123456789abcdef01234567"
+	lead, worker := byTitle(snap, "lead").ID, byTitle(snap, "audit-1").ID
+	for id, p := range map[string]string{"root": r.prompts("t0")[0], "lead": r.prompts(lead)[0], "worker": r.prompts(worker)[0]} {
+		if !strings.Contains(p, diff) || !strings.Contains(p, "changes on feature/x since it diverged from dev") {
+			t.Errorf("%s prompt does not name the change under review:\n%s", id, p)
+		}
+		changed := strings.Contains(p, "## Files changed since dev (2)\nM app.py\nA x.py\n")
+		if planner := id != "worker"; changed != planner {
+			t.Errorf("%s prompt: changed-file list present = %v, want %v:\n%s", id, changed, planner, p)
+		}
+		if all := strings.Contains(p, "README.md\n"); all != (id == "root") {
+			t.Errorf("%s prompt: full file list present = %v, want only for the root", id, all)
+		}
+	}
+	if judge := r.prompts("t0")[1]; strings.Contains(judge, "## Files changed") || !strings.Contains(judge, diff) {
+		t.Errorf("judge turn: the diff rule stays, the list does not:\n%s", judge)
+	}
+}
+
+func TestSeed_NoBaseNoReviewTalk(t *testing.T) {
+	k, r, _ := newTestKernel(t, branchPlanner("", nil), func(c *Config) { c.Seed = seed })
+	run(t, k)
+	if p := r.prompts("t0")[0]; strings.Contains(p, "git diff") || strings.Contains(p, "Files changed") {
+		t.Errorf("a seed without base talks about a diff:\n%s", p)
+	}
+}

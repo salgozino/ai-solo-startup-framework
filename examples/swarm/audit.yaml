@@ -1,0 +1,46 @@
+# A security audit of a change (a pull request): the same library as swarm.yaml, with limits and
+# models for an audit. Pair it with audit-goal.md and --base:
+#
+#   company swarm run examples/swarm/audit.yaml --repo ~/code/app \
+#     --ref origin/feature/x --base origin/main --branch fix/audit-feature-x \
+#     --goal-file examples/swarm/audit-goal.md
+#
+# Shape: coordinator -> one security-lead per angle -> N security-auditors each + a writer that
+# consolidates the angle -> a writer for the final report.
+tenant: lab
+
+library: agents
+skills: skills
+
+tiers:
+  coordinator:
+    provider: pi
+    model: anthropic/claude-fable-5-2   # plans the angles and judges the leads
+  cheap:
+    provider: pi
+    model: anthropic/claude-sonnet-5-5  # writers: consolidation and the final report
+  strong:
+    provider: pi
+    model: anthropic/claude-sonnet-5-5
+  audit-lead:
+    provider: pi
+    model: anthropic/claude-fable-5-2   # security-lead
+  auditor:
+    provider: pi
+    model: anthropic/claude-opus-5-5    # security-auditor
+
+limits:
+  concurrency: 6
+  max_tasks: 60           # 5 angles x (lead + 3 auditors + consolidation) + report + follow-ups
+  max_depth: 3            # coordinator (0) -> security-lead (1) -> auditors (2)
+  max_turns_per_task: 6
+  max_usd: 30             # reaching it pauses the swarm and asks you; it never fails it
+  reserve: 0.1
+  wall: 3h
+  turn_timeout: 30m       # an auditor reading a large change takes a while
+
+plan_approval: true
+workspace: git
+
+memory:
+  engram: true

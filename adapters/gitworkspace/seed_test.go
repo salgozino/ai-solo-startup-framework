@@ -174,3 +174,63 @@ func TestDeliver_NewLocalBranchWithHistoryNeverTouchingTheCheckout(t *testing.T)
 		t.Errorf("third delivery: %q", name)
 	}
 }
+
+// featureBranch adds a branch "feature/x" off v1 to sourceRepo, with one changed and one new file,
+// so that dev (v2) and feature/x diverge at v1.
+func featureBranch(t *testing.T, src string) {
+	t.Helper()
+	run(t, src, "checkout", "-q", "-b", "feature/x", "v1")
+	write(t, src, "app.py", "print('v1 + x')\n")
+	write(t, src, "x.py", "x = 1\n")
+	run(t, src, "add", ".")
+	run(t, src, "commit", "-q", "-m", "x")
+	run(t, src, "checkout", "-q", "dev")
+}
+
+func TestResolveBase_IsTheMergeBaseWithTheSeededCommit(t *testing.T) {
+	src := sourceRepo(t)
+	featureBranch(t, src)
+	seed, err := InspectSource(src, "feature/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ResolveBase(seed, "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Base != "dev" || got.BaseCommit != run(t, src, "rev-parse", "v1^{commit}") || got.Commit != seed.Commit {
+		t.Errorf("seed = %+v, want base dev at the v1 commit", got)
+	}
+	for base, want := range map[string]string{"nope": "is not a commit", "feature/x": "no changes"} {
+		if _, err := ResolveBase(seed, base); err == nil || !strings.Contains(err.Error(), "--base") || !strings.Contains(err.Error(), want) {
+			t.Errorf("base %q: err = %v, want %q", base, err, want)
+		}
+	}
+	run(t, src, "checkout", "-q", "--orphan", "other")
+	run(t, src, "commit", "-q", "--allow-empty", "-m", "unrelated")
+	run(t, src, "checkout", "-q", "dev")
+	if _, err := ResolveBase(seed, "other"); err == nil || !strings.Contains(err.Error(), "no common history") {
+		t.Errorf("unrelated base: %v", err)
+	}
+}
+
+func TestChanged_ListsTheFilesOfTheDiffInTheClone(t *testing.T) {
+	src := sourceRepo(t)
+	featureBranch(t, src)
+	seed, _ := InspectSource(src, "feature/x")
+	seed, err := ResolveBase(seed, "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := Seeded(t.TempDir(), seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, n, err := w.Changed(seed.BaseCommit, seed.Commit, 10)
+	if err != nil || n != 2 || strings.Join(files, "|") != "M app.py|A x.py" {
+		t.Errorf("Changed = %q, %d, %v", files, n, err)
+	}
+	if files, n, _ := w.Changed(seed.BaseCommit, seed.Commit, 1); n != 2 || len(files) != 1 {
+		t.Errorf("Changed capped = %q, %d", files, n)
+	}
+}
