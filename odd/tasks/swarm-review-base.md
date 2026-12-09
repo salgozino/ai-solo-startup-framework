@@ -22,12 +22,12 @@ roles that audit instead of build. Branch: `feat/swarm-review-base`.
 
 ## Tasks
 
-- T1 [S1, S2] gitworkspace: `ResolveBase`, `Changed` — inline — commit 38c20c0 (done)
-- T2 [S3, S4] core/swarm: base in the seed prompt rules, changed files for planning turns — inline — commit 38c20c0 (done)
-- T3 [S1] CLI `--base`, wiring — inline — commit 38c20c0 (done)
-- T4 [S5, S6] roles, tiers, audit.yaml, audit-goal.md, docs — inline — commit 8c4475b (done)
+- T1 [S1, S2] gitworkspace: `ResolveBase`, `Changed` — inline — commit eb380df (done)
+- T2 [S3, S4] core/swarm: base in the seed prompt rules, changed files for planning turns — inline — commit eb380df (done)
+- T3 [S1] CLI `--base`, wiring — inline — commit eb380df (done)
+- T4 [S5, S6] roles, tiers, audit.yaml, audit-goal.md, docs — inline — commit 6f95dbc (done)
 - T5 Real run: audit of a feature branch of a private repository against its integration branch, `max_usd: 30` — evidence L2 (done)
-- T6 Lead and goal forbid review panels (seen in L2) — inline (done)
+- T6 Lead and goal forbid review panels (seen in L2) — inline — commit a138309 (done)
 
 ## Log
 
@@ -44,3 +44,8 @@ roles that audit instead of build. Branch: `feat/swarm-review-base`.
   canceled it, the coordinator closed with an honest summary (no REPORT.md). Delivered a `fix/...` branch into
   the source repository, local only. Findings are not recorded here: the audited repository is private. Budget lesson:
   5x3 Opus auditors on ~1.9k lines of production code fill $30; leave room for the final report.
+- L3 (correction of L2): the broadcast did NOT reach the two reviewer-evidence tasks. A broadcast reaches only the
+  tasks that exist when it is sent (27 `note.injected`, t0..t32); t33 and t34 were created later and checked the
+  claims with `git show` on their own. Final report: a second run seeded from the delivered branch, one
+  writer, $0.72, delivered as another local branch; its table matches the findings of the five
+  FINDINGS.md (ids and severities checked by hand), anchors untested.
