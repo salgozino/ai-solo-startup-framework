@@ -32,6 +32,8 @@ Start and recover:
   run <swarm.yaml> --goal "..."   start a swarm (--goal-file FILE, --run DIR, --yes to skip plan approval)
                                   --repo PATH [--ref REF] [--branch feat/x|fix/x]: start from a copy of an
                                   existing repository; a run that ends done is delivered to it as a local branch
+                                  --base REF: review the change instead, from REF to --ref (a PR: --base main
+                                  --ref feature/x); every agent is told the diff, planners the changed files
   resume                          continue a swarm from its log after a crash or Ctrl-C
   deliver [--branch NAME]         deliver a finished seeded run to its repository by hand (never pushes)
 
@@ -125,6 +127,7 @@ func runSwarmCmd(args []string, stdout, stderr io.Writer) error {
 		repo := fs.String("repo", "", "start from a copy of this git repository")
 		ref := fs.String("ref", "", "the commit, branch or tag of --repo to start from (default HEAD)")
 		branchFlag := fs.String("branch", "", "the branch the result is delivered on (default: the coordinator names it)")
+		base := fs.String("base", "", "review the change from this ref to --ref (its merge base with --ref)")
 		pos, err := parseInterleaved(fs, args)
 		if err != nil {
 			return err
@@ -157,8 +160,8 @@ func runSwarmCmd(args []string, stdout, stderr io.Writer) error {
 			return fmt.Errorf("%s already holds a swarm; use `company swarm resume --run %s`", dir, dir)
 		}
 		rf := runFile{Config: cfgPath, Swarm: "swarm-" + filepath.Base(dir), Goal: *goal, Yes: *yes}
-		if *repo == "" && (*ref != "" || *branchFlag != "") {
-			return errors.New("--ref and --branch need --repo")
+		if *repo == "" && (*ref != "" || *branchFlag != "" || *base != "") {
+			return errors.New("--ref, --branch and --base need --repo")
 		}
 		if *branchFlag != "" && !swarm.ValidBranch(*branchFlag) {
 			return fmt.Errorf("--branch %q: use %s", *branchFlag, swarm.BranchRule)
@@ -168,8 +171,16 @@ func runSwarmCmd(args []string, stdout, stderr io.Writer) error {
 			if err != nil {
 				return err
 			}
+			if *base != "" {
+				if seed, err = gitworkspace.ResolveBase(seed, *base); err != nil {
+					return err
+				}
+			}
 			rf.Seed, rf.Branch = &seed, *branchFlag
 			fmt.Fprintf(stdout, "seed: %s at %s (%s)\n", seed.Repo, seed.Ref, shortSHA(seed.Commit))
+			if seed.BaseCommit != "" {
+				fmt.Fprintf(stdout, "seed: reviewing the change since %s (merge base %s)\n", seed.Base, shortSHA(seed.BaseCommit))
+			}
 			if seed.Dirty {
 				fmt.Fprintf(stdout, "seed: warning: %s has uncommitted changes; the swarm starts from the commit only and does not see them\n", seed.Repo)
 			}
